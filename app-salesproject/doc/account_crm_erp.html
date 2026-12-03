@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ข้อมูลลูกค้า (Account) มี 2 ระบบ</title>
+<style>
+  html, body { margin: 0; background: #ffffff; }
+  body { max-width: 1400px; margin: 0 auto; box-sizing: border-box; padding: 34px 44px; font-family: "Leelawadee UI", "Tahoma", sans-serif; color: #2C2C2A; }
+  h1 { margin: 0 0 4px; font-size: 38px; text-align: center; }
+  .lead { text-align: center; font-size: 22px; color: #5F5E5A; margin-bottom: 22px; }
+  .wrap { display: flex; align-items: stretch; }
+  .panel { flex: 1; border-radius: 24px; padding: 22px 26px 24px; border: 2px solid; }
+  .head { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+  .icon { width: 84px; height: 84px; border-radius: 50%; background: #ffffff; display: flex; align-items: center; justify-content: center; border: 2px solid; flex: none; }
+  .src { font-size: 20px; font-weight: 700; }
+  .name { font-size: 34px; font-weight: 700; line-height: 1.2; }
+  .sub { font-size: 22px; }
+  .who { font-size: 23px; line-height: 1.55; min-height: 108px; }
+  .who b { font-weight: 700; }
+  .ex { background: #ffffff; border-radius: 16px; padding: 14px 18px; border: 2px solid; margin-top: 12px; }
+  .exl { font-size: 19px; color: #5F5E5A; }
+  .code { font-size: 34px; font-weight: 700; }
+  .exn { font-size: 21px; color: #2C2C2A; }
+  .uses { margin-top: 14px; font-size: 20px; font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; min-height: 92px; align-content: flex-start; }
+  .chip { background: #ffffff; border: 2px solid; border-radius: 999px; padding: 5px 16px; font-size: 20px; }
+  .teal { background: #E1F5EE; border-color: #0F6E56; color: #085041; }
+  .teal .icon, .teal .ex, .teal .chip { border-color: #0F6E56; }
+  .purple { background: #EEEDFE; border-color: #534AB7; color: #3C3489; }
+  .purple .icon, .purple .ex, .purple .chip { border-color: #534AB7; }
+  .mid { width: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 10px; box-sizing: border-box; }
+  .midbox { background: #FAEEDA; border: 2px solid #BA7517; color: #633806; border-radius: 18px; padding: 12px 10px; font-size: 21px; line-height: 1.45; width: 100%; box-sizing: border-box; }
+  .midbox b { font-size: 24px; }
+  .foot { margin-top: 20px; border: 2px solid #B4B2A9; border-radius: 18px; padding: 14px 24px; font-size: 23px; text-align: center; color: #444441; }
+  .foot b { color: #2C2C2A; }
+  h2 { margin: 44px 0 4px; font-size: 34px; text-align: center; padding-top: 34px; border-top: 2px dashed #B4B2A9; }
+  .link { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 26px; }
+  .linkcode { border: 2px solid; border-radius: 18px; padding: 12px 30px; text-align: center; min-width: 300px; }
+  .linkcode .lbl { font-size: 20px; }
+  .linkcode .code { font-size: 36px; }
+  .linkmid { text-align: center; font-size: 21px; font-weight: 700; color: #633806; }
+  .result { font-size: 26px; font-weight: 700; margin-bottom: 12px; }
+  .flow { display: flex; align-items: stretch; }
+  .sys { flex: 1; border: 2px solid #B4B2A9; border-radius: 22px; padding: 20px 22px; background: #ffffff; }
+  .sysno { font-size: 20px; font-weight: 700; color: #5F5E5A; }
+  .sysname { font-size: 28px; font-weight: 700; line-height: 1.3; margin-bottom: 12px; }
+  .item { font-size: 22px; line-height: 1.5; margin-top: 10px; }
+  .item b { font-weight: 700; }
+  .case { border-radius: 14px; padding: 10px 14px; margin-top: 10px; border: 2px solid; font-size: 21px; line-height: 1.45; }
+  .use { display: inline-block; margin-top: 6px; padding: 4px 16px; border-radius: 999px; background: #ffffff; border: 2px solid; font-size: 24px; font-weight: 700; }
+  .teal .use { border-color: #0F6E56; }
+  .purple .use { border-color: #534AB7; }
+  .usel { font-size: 19px; display: block; margin-top: 6px; }
+  .farrow { width: 60px; display: flex; align-items: center; justify-content: center; flex: none; }
+  @media (max-width: 1000px) { .flow, .link { flex-direction: column; } .farrow { width: 100%; padding: 10px 0; } .farrow svg, .link svg { transform: rotate(90deg); } }
+  @media (max-width: 1000px) { .wrap { flex-direction: column; } .mid { width: 100%; padding: 14px 0; } .mid svg { transform: rotate(90deg); } }
+</style></head>
+<body>
+  <h1>ข้อมูลลูกค้า (Account) มี 2 ระบบ</h1>
+  <div class="lead">ลูกค้ารายเดียวกัน เริ่มที่ระบบขายก่อน เมื่อตกลงซื้อจึงไปอยู่ในระบบบัญชีด้วย</div>
+
+  <div class="wrap">
+    <div class="panel teal">
+      <div class="head">
+        <div class="icon"><svg width="50" height="50" viewBox="0 0 54 54"><circle cx="27" cy="18" r="10" fill="none" stroke="#0F6E56" stroke-width="4"/><path d="M8 48c0-11 8-17 19-17s19 6 19 17" fill="none" stroke="#0F6E56" stroke-width="4" stroke-linecap="round"/></svg></div>
+        <div>
+          <div class="src">ระบบที่ 1</div>
+          <div class="name">Account CRM</div>
+          <div class="sub">ลูกค้าในระบบขาย</div>
+        </div>
+      </div>
+      <div class="who"><b>ลูกค้าที่เราติดต่อด้วยทั้งหมด</b><br>อาจจะซื้อ หรือไม่ซื้อก็ได้</div>
+      <div class="uses">ใช้ทำอะไร</div>
+      <div class="chips"><span class="chip">ติดต่อลูกค้า</span><span class="chip">สร้างดีล</span><span class="chip">ขอใบเสนอราคา</span></div>
+      <div class="ex">
+        <div class="exl">ตัวอย่างรหัสลูกค้า</div>
+        <div class="code">AC-000326</div>
+        <div class="exn">โรงเรียนสาธิต มศว ประสานมิตร (ฝ่ายประถม)</div>
+      </div>
+    </div>
+
+    <div class="mid">
+      <div class="midbox"><b>ตกลงซื้อขาย</b><br>ปิดดีลได้</div>
+      <svg width="150" height="54" viewBox="0 0 150 54" style="margin:10px 0"><path d="M6 27h130M118 11l18 16-18 16" fill="none" stroke="#5F5E5A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="midbox">นำข้อมูลลูกค้า<br>ไปสร้างหน้าบัญชี</div>
+    </div>
+
+    <div class="panel purple">
+      <div class="head">
+        <div class="icon"><svg width="50" height="50" viewBox="0 0 54 54"><rect x="12" y="6" width="30" height="42" rx="4" fill="none" stroke="#534AB7" stroke-width="4"/><path d="M19 18h16M19 27h16M19 36h10" stroke="#534AB7" stroke-width="4" stroke-linecap="round"/></svg></div>
+        <div>
+          <div class="src">ระบบที่ 2</div>
+          <div class="name">Account ERP</div>
+          <div class="sub">ลูกค้าในระบบบัญชี Softpro</div>
+        </div>
+      </div>
+      <div class="who"><b>ลูกค้าที่ตกลงซื้อขายแล้ว</b><br>เคยอยู่ในระบบขายมาก่อน<br>แค่เปลี่ยนสถานะเมื่อปิดดีลได้</div>
+      <div class="uses">ใช้ทำอะไรต่อ</div>
+      <div class="chips"><span class="chip">เปิด SO</span><span class="chip">เปิด INV</span><span class="chip">ส่งของ</span><span class="chip">เก็บเงิน</span><span class="chip">ทวงหนี้</span><span class="chip">ดูยอดขาย</span></div>
+      <div class="ex">
+        <div class="exl">ตัวอย่างรหัสลูกค้า</div>
+        <div class="code">20010141</div>
+        <div class="exn">โรงเรียนสาธิต มศว ประสานมิตร (ฝ่ายประถม)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot"><b>ยังไม่ซื้อ</b> มีรหัส AC อย่างเดียว &nbsp;·&nbsp; <b>ซื้อแล้ว</b> มีทั้งรหัส AC และรหัสบัญชี (ลูกค้ารายเดียวกัน)</div>
+
+  <h2>เชื่อมข้อมูลลูกค้า Account CRM กับ Account ERP เข้าหากัน</h2>
+  <div class="lead">หลังจากสร้างหน้าบัญชี ตั้งรหัส Account ERP ในระบบบัญชี Softpro แล้ว<br>ต้องนำรหัสที่ได้ มาผูกกับรหัส Account CRM ของระบบขาย</div>
+
+  <div class="link">
+    <div class="linkcode teal"><div class="lbl">รหัสลูกค้า (Account CRM)</div><div class="code">AC-000326</div></div>
+    <div class="linkmid">
+      <svg width="130" height="40" viewBox="0 0 130 40"><path d="M22 20h86M22 20l14-12M22 20l14 12M108 20l-14-12M108 20l-14 12" fill="none" stroke="#BA7517" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div>ผูกรหัสเข้าหากัน</div>
+    </div>
+    <div class="linkcode purple"><div class="lbl">รหัสลูกค้า (Account ERP)</div><div class="code">20010141</div></div>
+  </div>
+
+  <div class="result">ผลที่ได้คือ</div>
+  <div class="flow">
+    <div class="sys">
+      <div class="sysno">1</div>
+      <div class="sysname">ระบบขาย</div>
+      <div class="item"><b>1.1 สร้างดีล</b></div>
+      <div class="case teal"><span class="usel">รหัสลูกค้า (Account CRM)</span><span class="use">AC-000326</span></div>
+      <div class="item"><b>1.2 ส่งขอใบเสนอราคา</b></div>
+    </div>
+    <div class="farrow"><svg width="46" height="40" viewBox="0 0 46 40"><path d="M4 20h34M26 8l12 12-12 12" fill="none" stroke="#5F5E5A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="sys">
+      <div class="sysno">2</div>
+      <div class="sysname">ระบบใบเสนอราคา</div>
+      <div class="item"><b>2.1 เปิดใบเสนอราคา</b></div>
+      <div class="case teal"><b>ลูกค้าใหม่</b> ยังไม่มีหน้าบัญชี<span class="usel">รหัสลูกค้า (Account CRM)</span><span class="use">AC-000326</span></div>
+      <div class="case purple"><b>ลูกค้าเก่า</b> เคยซื้อขายแล้ว มีหน้าบัญชี<span class="usel">รหัสลูกค้า (Account ERP)</span><span class="use">20010141</span></div>
+    </div>
+    <div class="farrow"><svg width="46" height="40" viewBox="0 0 46 40"><path d="M4 20h34M26 8l12 12-12 12" fill="none" stroke="#5F5E5A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="sys">
+      <div class="sysno">3</div>
+      <div class="sysname">ระบบเปิด Order, Invoice</div>
+      <div class="item">ส่งของ เก็บเงิน ทวงหนี้ ยอดขาย</div>
+      <div class="case purple">ใช้รหัสนี้<b>ทั้งหมด</b><span class="usel">รหัสลูกค้า (Account ERP)</span><span class="use">20010141</span></div>
+    </div>
+  </div>
+
+  <h2>วิธีการผูก Account ERP (Softpro) เข้ากับ Account CRM</h2>
+  <div class="lead">ผูกได้ 2 วิธี</div>
+
+  <div class="flow" style="gap:28px">
+    <div class="sys">
+      <div class="sysno">วิธีที่ 1</div>
+      <div class="sysname">เข้าผูกที่หน้าลูกค้า<br>ระบบงานขาย</div>
+      <div class="item">ทำหลังจากที่เปิดหน้าบัญชีแล้ว</div>
+      <div class="case teal"><b>tab รายการแจ้งเตือน</b><br>รายชื่อลูกค้ารอเปิดหน้าบัญชี</div>
+      <div class="case teal"><b>แจ้งเตือนใน LINE</b></div>
+    </div>
+    <div class="sys">
+      <div class="sysno">วิธีที่ 2</div>
+      <div class="sysname">ผูกให้อัตโนมัติ<br>ตอนเลือกชื่อลูกค้า หน้าใบเสนอราคา</div>
+      <div class="item">กรณีที่ตอนสร้างดีล<br>ลูกค้า Account CRM ไม่ได้ผูก Account ERP มาให้</div>
+      <div class="case purple"><b>salesadmin เลือกชื่อลูกค้าใหม่ได้</b><br>ระบบจะผูกให้อัตโนมัติ</div>
+      <div class="case purple"><b>รอบหน้า</b> ถ้ามีก็จะแสดงให้อัตโนมัติ</div>
+    </div>
+  </div>
+</body></html>

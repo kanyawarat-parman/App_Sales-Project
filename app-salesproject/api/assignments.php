@@ -808,6 +808,29 @@ function updateAssignment(PDO $db, array $user): void {
         logDeliveredDateChange($db, (int)$mirrorRow['id'], $current['project_code'], (int)$user['id'], $mirrorRow['delivered_date'], $deliveredDate, $body['status'] ?? $current['status']);
     }
 
+    // จดการแก้ข้อมูลงานประมูล (ไม่ใช่การเปลี่ยนสถานะ) ลงประวัติของดีลคู่ — รายงานกิจกรรมรายสัปดาห์ข้อ 4 (ยืนยันจากผู้ใช้ 2026-12-02)
+    //   1 ครั้งที่บันทึก = 1 บรรทัด "แก้ไขข้อมูลงาน: ชื่อช่อง, …" / เฉพาะช่องที่ค่าเปลี่ยนจริง / จดที่ pipeline_item_history เท่านั้น
+    //   (ไม่จดลง assignment_history — ตารางนั้นใช้นับ "ย้ายสถานะงานประมูล" ในรายงานการใช้งานระบบ)
+    if ($mirrorRow) {
+        $bidLabels  = ['sale_notes' => 'หมายเหตุของ Sale', 'bid_amount' => 'ราคาที่เสนอ', 'priority' => 'ความสำคัญ', 'secretary_notes' => 'หมายเหตุธุรการ'];
+        $bidAfter   = $db->prepare('SELECT sale_notes, bid_amount, priority, secretary_notes FROM project_assignments WHERE id = ?');
+        $bidAfter->execute([$id]);
+        $bidAfter   = $bidAfter->fetch(PDO::FETCH_ASSOC) ?: [];
+        $bidChanged = [];
+        foreach ($bidLabels as $col => $label) {
+            $o = $current[$col] ?? null; $n = $bidAfter[$col] ?? null;
+            $same = $col === 'bid_amount'
+                ? (($o === null) === ($n === null) && ($o === null || abs((float)$o - (float)$n) < 0.01))
+                : trim((string)($o ?? '')) === trim((string)($n ?? ''));
+            if (!$same) $bidChanged[] = $label;
+        }
+        if ($bidChanged) {
+            $stageNow = $body['status'] ?? $current['status'];
+            $db->prepare('INSERT INTO pipeline_item_history (pipeline_item_id, project_code, changed_by, old_stage, new_stage, note) VALUES (?, ?, ?, ?, ?, ?)')
+               ->execute([(int)$mirrorRow['id'], $current['project_code'], $user['id'], $stageNow, $stageNow, 'แก้ไขข้อมูลงาน: ' . implode(', ', $bidChanged)]);
+        }
+    }
+
     // บันทึก history ถ้าสถานะเปลี่ยน
     if (isset($body['status']) && $body['status'] !== $current['status']) {
         // เปลี่ยนเป็นสถานะที่มีผล (ชนะ/ส่งมอบ/แพ้) → เก็บผลแพ้/ชนะ ณ ตอนนี้ไว้ในแถวประวัติด้วย (ยืนยันจากผู้ใช้ 2026-09-25)

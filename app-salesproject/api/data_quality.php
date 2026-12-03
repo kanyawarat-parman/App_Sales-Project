@@ -2,6 +2,7 @@
 // ตรวจคุณภาพข้อมูล (Data Quality — ยืนยันจากผู้ใช้ 2026-10-30) — รายการข้อมูลที่ผิดปกติ ให้เจ้าของงานกดแก้ได้จากหน้านี้
 // ข้อแรก: มูลค่าดีลไม่ตรงกับใบเสนอราคา (ควรเป็น = ยอดก่อน VAT รวมทุกเลข QT ที่ Rev ล่าสุด — dealQuoteTotal())
 //   ขายตรงทุกสถานะ ยกเว้นไม่สำเร็จ (Lost) — ดีลที่ปิดแล้วตรวจด้วย เพราะนับเป็นยอดขาย (ยืนยันจากผู้ใช้ 2026-10-30) / งานประมูลไม่ตรวจ (มูลค่าไม่มาจากใบ)
+// ข้อ 2 (ยืนยันจากผู้ใช้ 2026-12-02): ใบเสนอราคายืนยันสั่งซื้อแล้ว แต่ดีลยังไม่ปิดได้ — ดีลไม่สำเร็จ (ข้อมูลขัดกัน) + ดีลที่ยังเปิดอยู่ (Sale ยังไม่กดปิดดีล)
 // สิทธิ์: sale เห็นเฉพาะดีลของตัวเอง / admin ธุรการ manager ผู้บริหาร เห็นทุกคน — ผู้บริหารดูอย่างเดียว (auth_check กัน POST)
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
@@ -17,6 +18,7 @@ switch ($method) {
     case 'GET':
         switch ($action) {
             case 'deal_value': listDealValueMismatch($db, $user); break;
+            case 'confirmed_not_won': listConfirmedNotWon($db, $user); break;
             default: jsonResponse(false, null, 'Unknown action', 400);
         }
         break;
@@ -70,6 +72,41 @@ function listDealValueMismatch(PDO $db, array $user): void {
         $items[] = $r;
     }
     jsonResponse(true, ['items' => $items, 'can_fix' => $user['role'] !== 'viewer']);
+}
+
+// ใบเสนอราคาลูกค้ายืนยันสั่งซื้อแล้ว (quote_requests.confirmed_at) แต่สถานะดีลยังไม่ใช่ปิดดีลได้ / ส่งสินค้าแล้ว (ยืนยันจากผู้ใช้ 2026-12-02)
+// ที่มา: PJ-261016-001 ดีล "ไม่สำเร็จ" แต่มีใบยืนยันสั่งซื้อ 2 ใบ — ยอดขายที่เกิดแล้วไม่ถูกนับในรายงาน
+// 2 กลุ่ม (ผู้ใช้เลือกรวมทั้งคู่): lost = ดีลไม่สำเร็จ (ข้อมูลขัดกัน) / open = ดีลยังเปิดอยู่ (Sale ยังไม่กดปิดดีล)
+// ขายตรงเท่านั้น — สถานะงานประมูลไม่ขึ้นกับใบเสนอราคา / ไม่มีปุ่มแก้อัตโนมัติ: Sale ต้องตัดสินเองว่าดีลได้หรือแพ้จริง
+// หายจากรายการเอง: Sale ปิดดีลได้ หรือธุรการยกเลิกการยืนยันใบ (confirmed_at ถูกล้าง)
+function listConfirmedNotWon(PDO $db, array $user): void {
+    $where = ["pi.source_type <> 'ebidding'", "pi.stage NOT IN ('Deal Signed', 'Delivered')"];
+    $params = [];
+    if ($user['role'] === 'sale') { $where[] = 'pi.assigned_to = ?'; $params[] = $user['id']; }
+    $stmt = $db->prepare("
+        SELECT pi.id, pi.project_code, pi.title, pi.stage, pi.value, pi.assigned_to,
+               COALESCE(a.name, pi.client_name) AS client_name, u.full_name AS sale_name,
+               c.quotes, c.so_codes, c.first_confirmed_at, c.last_confirmed_at,
+               DATEDIFF(CURDATE(), DATE(c.first_confirmed_at)) AS days_since_confirmed,
+               IF(pi.stage = 'Lost', 'lost', 'open') AS issue_group
+        FROM pipeline_items pi
+        JOIN (
+            SELECT qr.pipeline_item_id,
+                   GROUP_CONCAT(CONCAT(qr.quotation_id, IF(qr.quotation_revision > 0, CONCAT(' Rev ', qr.quotation_revision), ''))
+                                ORDER BY qr.confirmed_at SEPARATOR ', ') AS quotes,
+                   GROUP_CONCAT(DISTINCT NULLIF(TRIM(qr.confirmed_so_code), '') ORDER BY qr.confirmed_at SEPARATOR ', ') AS so_codes,
+                   MIN(qr.confirmed_at) AS first_confirmed_at, MAX(qr.confirmed_at) AS last_confirmed_at
+            FROM quote_requests qr
+            WHERE qr.status = 'issued' AND qr.confirmed_at IS NOT NULL
+            GROUP BY qr.pipeline_item_id
+        ) c ON c.pipeline_item_id = pi.id
+        JOIN users u ON u.id = pi.assigned_to
+        LEFT JOIN accounts a ON a.id = pi.account_id
+        WHERE " . implode(' AND ', $where) . "
+        ORDER BY (pi.stage = 'Lost') DESC, c.first_confirmed_at
+    ");
+    $stmt->execute($params);
+    jsonResponse(true, ['items' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
 }
 
 // [ใช้ยอดตามใบ] — คำนวณยอดตามใบใหม่ที่ server (ไม่เชื่อตัวเลขจากหน้าเว็บ) + บันทึกประวัติดีลว่าใครกด

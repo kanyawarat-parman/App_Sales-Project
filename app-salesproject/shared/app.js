@@ -78,6 +78,7 @@ const PAGE_LABELS = {
   'usage-report.html': 'การใช้งานระบบ',
   'meeting-topics.html': 'ระบบจัดการการประชุม (บันทึกวาระและมติ / งานที่ต้องติดตาม)',
   'delivery-forecast.html': 'คาดการณ์ส่งมอบ',
+  'weekly-report.html': 'รายงานกิจกรรมรายสัปดาห์',
   'users.html': 'ผู้ใช้งาน',
   'notification-settings.html': 'ตั้งค่าการแจ้งเตือน',
   'file-manager.html': 'จัดการไฟล์',
@@ -604,6 +605,8 @@ const AppNav = {
         // รายงานการใช้งานระบบ (Adoption Dashboard) — manager + admin เท่านั้น (ยืนยันจากผู้ใช้ 2026-09-30)
         if (this.isManager || this.isAdmin || this.isViewer) {
           g.push({ href:'usage-report.html', page:'usage-report', label:'การใช้งานระบบ', icon:'usage' });
+          // รายงานกิจกรรมรายสัปดาห์ของ Sale รายบุคคล (Order ใหม่ / ยืนยัน / แพ้ เทียบสัปดาห์ก่อน) — admin / manager / ผู้บริหาร (ยืนยันจากผู้ใช้ 2026-12-01)
+          g.push({ href:'weekly-report.html', page:'weekly-report', label:'กิจกรรมรายสัปดาห์', icon:'weekly_report' });
         }
         // ตรวจคุณภาพข้อมูล (Data Quality — ยืนยันจากผู้ใช้ 2026-10-30) — ทุก role ในหมวดนี้ / Sale เห็นเฉพาะดีลของตัวเอง (API บังคับ)
         g.push({ href:'data-quality.html', page:'data-quality', label:'ตรวจคุณภาพข้อมูล', icon:'data_quality' });
@@ -758,6 +761,8 @@ const AppNav = {
         data_quality:   '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/>',
         // การใช้งานระบบ — คน + เครื่องหมายถูก (เดิมใช้ analytics ซ้ำกับยอดขายและ Pipeline — 2026-10-10)
         usage:          '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/>',
+        // กิจกรรมรายสัปดาห์ — แผ่นรายงานมีแท่งเทียบ 3 แท่ง (2026-12-01)
+        weekly_report:  '<path d="M16 4h2a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V6a2 2 0 012-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><line x1="9" y1="17" x2="9" y2="14"/><line x1="12" y1="17" x2="12" y2="11"/><line x1="15" y1="17" x2="15" y2="13"/>',
         win_loss_analysis: '<path d="M21.21 15.89A10 10 0 118 2.83"/><path d="M22 12A10 10 0 0012 2v10z"/>',
         win_loss:       '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>',
         competitors:    '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/>',

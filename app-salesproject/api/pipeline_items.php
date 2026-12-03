@@ -958,6 +958,10 @@ function updateItem(PDO $db, array $user, int $id, array $body): void {
     $precheckAccountId = array_key_exists('account_id', $body) ? (int)($body['account_id'] ?: 0) : (int)($row['account_id'] ?? 0);
     if ($precheckAccountId && array_key_exists('deal_contacts', $body)) precheckDealContacts($db, $precheckAccountId, dealContactsFromBody($body));
 
+    // ค่าก่อนแก้ของช่องทั่วไป + ผู้ติดต่อในดีล — ใช้จดประวัติ "แก้ไขข้อมูลดีล: …" หลังบันทึก (2026-12-02)
+    $trackedBefore  = dealTrackedFieldValues($db, $id);
+    $contactsBefore = array_key_exists('deal_contacts', $body) ? dealContactsSignature($db, $id) : null;
+
     $params[] = $id;
     $db->prepare("UPDATE pipeline_items SET " . implode(', ', $fields) . " WHERE id = ?")->execute($params);
     // เปลี่ยนลูกค้าของดีล → บันทึกประวัติดีล (Field History — 2026-11-26) เดิมไม่มีร่องรอยว่าดีลเคยผูกกับลูกค้ารายใด
@@ -1002,6 +1006,8 @@ function updateItem(PDO $db, array $user, int $id, array $body): void {
     logDealKeyFieldChanges($db, $id, $row, $body, (int)$user['id'], $newStage ?? $row['stage']);
     // แก้คู่แข่งเฉพาะเมื่อส่ง competitor_ids มา (ปุ่มเลื่อนขั้น/ปิดดีลที่ส่งแค่ stage จะไม่ล้างคู่แข่งทิ้ง)
     if (array_key_exists('competitor_ids', $body)) saveDealCompetitors($db, $id, $row['project_code'], $user, $body['competitor_ids'], $body['competitor_other_note'] ?? '');
+    // ช่องทั่วไปที่ยังไม่มีประวัติของตัวเอง (วันนัดติดตาม / สิ่งที่ต้องทำต่อ / หมายเหตุ ฯลฯ) → 1 บรรทัดต่อการบันทึก (2026-12-02)
+    logDealOtherFieldChanges($db, $id, $row['project_code'], $trackedBefore, $contactsBefore, (int)$user['id'], $newStage ?? $row['stage']);
 
     // บันทึก log เฉพาะตอน stage เปลี่ยนค่าจริงๆ (ไม่ใช่ทุกครั้งที่ update ฟิลด์อื่น)
     if (isset($body['stage']) && $body['stage'] !== $row['stage']) {
@@ -1229,6 +1235,50 @@ function logDealKeyFieldChanges(PDO $db, int $id, array $old, array $body, int $
     }
     $ins = $db->prepare('INSERT INTO pipeline_item_history (pipeline_item_id, project_code, changed_by, old_stage, new_stage, note) VALUES (?, ?, ?, ?, ?, ?)');
     foreach ($notes as $note) $ins->execute([$id, $old['project_code'], $userId, $stage, $stage, $note]);
+}
+
+/**
+ * จดทุกครั้งที่แก้ข้อมูลดีล (Activity History — ยืนยันจากผู้ใช้ 2026-12-02)
+ * ที่มา: รายงานกิจกรรมรายสัปดาห์ข้อ 4 ต้องรู้ว่า Sale สร้างดีลแล้วกลับมาอัปเดตสม่ำเสมอไหม — เดิมการแก้ช่องทั่วไปไม่มีประวัติ
+ *        ระบบจำแค่ผู้แก้ / เวลาแก้ล่าสุด (updated_by / updated_at) จึงนับย้อนหลังเป็นจำนวนครั้งไม่ได้
+ * กติกา: 1 ครั้งที่กดบันทึก = 1 บรรทัด "แก้ไขข้อมูลดีล: ชื่อช่อง, ชื่อช่อง" / จดเฉพาะช่องที่ค่าเปลี่ยนจริง (กดบันทึกเปล่าไม่จด)
+ *        จดชื่อช่องอย่างเดียว ไม่จดค่าเดิม → ใหม่ (ข้อความยาว) / ช่องที่มีประวัติของตัวเองอยู่แล้วไม่จดซ้ำ:
+ *        มูลค่า โอกาสปิด วันคาดปิด (logDealKeyFieldChanges) · ลูกค้า · ช่องทางขาย · วันคาดส่งมอบ · วันส่งจริง · สถานะ
+ * เพิ่มช่องที่ติดตาม: เพิ่มใน dealTrackedFields() (ชื่อคอลัมน์ => ชื่อที่แสดง)
+ * ใช้ฟังก์ชันแทน const: ไฟล์นี้เรียก updateItem() จากส่วนบนของไฟล์ ก่อนที่บรรทัด const ด้านล่างจะถูกรัน (ฟังก์ชันถูกยกขึ้น แต่ const ไม่)
+ */
+function dealTrackedFields(): array {
+    return [
+        'title' => 'ชื่องาน', 'priority' => 'ความสำคัญ', 'deal_type_id' => 'ประเภทดีล',
+        'product_category' => 'หมวดสินค้า', 'brand' => 'แบรนด์', 'fee_structure' => 'ค่าธรรมเนียม',
+        'next_followup_date' => 'วันนัดติดตาม', 'next_action' => 'สิ่งที่ต้องทำต่อ', 'notes' => 'หมายเหตุ',
+    ];
+}
+
+function dealTrackedFieldValues(PDO $db, int $id): array {
+    $st = $db->prepare('SELECT ' . implode(', ', array_keys(dealTrackedFields())) . ' FROM pipeline_items WHERE id = ?');
+    $st->execute([$id]);
+    return $st->fetch(PDO::FETCH_ASSOC) ?: [];
+}
+
+// ผู้ติดต่อในดีลเป็นข้อความเดียว (ใคร / บทบาท / คนหลัก) — ใช้เทียบก่อน-หลังบันทึก
+function dealContactsSignature(PDO $db, int $id): string {
+    $st = $db->prepare('SELECT contact_id, contact_role_id, is_primary FROM pipeline_item_contacts WHERE pipeline_item_id = ? ORDER BY contact_id');
+    $st->execute([$id]);
+    return json_encode($st->fetchAll(PDO::FETCH_NUM));
+}
+
+function logDealOtherFieldChanges(PDO $db, int $id, ?string $projectCode, array $before, ?string $contactsBefore, int $userId, string $stage): void {
+    $after = dealTrackedFieldValues($db, $id);
+    $norm  = fn($v): string => trim((string)($v ?? ''));
+    $changed = [];
+    foreach (dealTrackedFields() as $col => $label) {
+        if ($norm($before[$col] ?? null) !== $norm($after[$col] ?? null)) $changed[] = $label;
+    }
+    if ($contactsBefore !== null && $contactsBefore !== dealContactsSignature($db, $id)) $changed[] = 'ผู้ติดต่อในดีล';
+    if (!$changed) return;
+    $db->prepare('INSERT INTO pipeline_item_history (pipeline_item_id, project_code, changed_by, old_stage, new_stage, note) VALUES (?, ?, ?, ?, ?, ?)')
+       ->execute([$id, $projectCode, $userId, $stage, $stage, 'แก้ไขข้อมูลดีล: ' . implode(', ', $changed)]);
 }
 
 /**

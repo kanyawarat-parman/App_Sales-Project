@@ -33,20 +33,77 @@
       </header>
 
       <main class="flex-1 w-full max-w-[1200px] mx-auto px-4 pb-24 pt-5 md:px-6 md:py-6">
-        <!-- ตรวจคุณภาพข้อมูล (Data Quality — ยืนยันจากผู้ใช้ 2026-10-30) การ์ด 1 ใบ = 1 หัวข้อตรวจ / ตอนนี้มีข้อเดียว ข้ออื่นเพิ่มทีหลัง -->
+        <!-- ตรวจคุณภาพข้อมูล (Data Quality — ยืนยันจากผู้ใช้ 2026-10-30) การ์ด 1 ใบ = 1 หัวข้อตรวจ / กดการ์ดเพื่อดูรายการของหัวข้อนั้น (2 หัวข้อ — 2026-12-02) -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
-          <div class="bg-white rounded-2xl ring-2 ring-teal-500 shadow-sm p-4">
+          <button type="button" @click="activeCheck = 'value'" class="text-left bg-white rounded-2xl shadow-sm p-4 border-0 cursor-pointer"
+            :class="activeCheck === 'value' ? 'ring-2 ring-teal-500' : 'ring-1 ring-slate-200 hover:ring-slate-300'">
             <div class="text-sm text-slate-500">ดีล</div>
             <div class="font-bold text-slate-800">มูลค่าไม่ตรงกับใบเสนอราคา</div>
             <div class="text-2xl font-bold mt-1" :class="filtered.length ? 'text-rose-600' : 'text-emerald-600'">{{ loading ? '…' : filtered.length }}</div>
+          </button>
+          <button type="button" @click="activeCheck = 'confirmed'" class="text-left bg-white rounded-2xl shadow-sm p-4 border-0 cursor-pointer"
+            :class="activeCheck === 'confirmed' ? 'ring-2 ring-teal-500' : 'ring-1 ring-slate-200 hover:ring-slate-300'">
+            <div class="text-sm text-slate-500">ดีล</div>
+            <div class="font-bold text-slate-800">ใบยืนยันแล้ว แต่ดีลยังไม่ปิดได้</div>
+            <div class="text-2xl font-bold mt-1" :class="filteredConfirmed.length ? 'text-rose-600' : 'text-emerald-600'">{{ loading ? '…' : filteredConfirmed.length }}</div>
+          </button>
+        </div>
+
+        <!-- หัวข้อ 2: ใบเสนอราคาลูกค้ายืนยันสั่งซื้อแล้ว แต่ดีลยังไม่ปิดได้ (2026-12-02) — ไม่มีปุ่มแก้อัตโนมัติ Sale ต้องตัดสินเอง -->
+        <div v-show="activeCheck === 'confirmed'" class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100 overflow-hidden">
+          <div class="px-5 py-3 border-b border-slate-100">
+            <div class="font-bold text-slate-800">ใบเสนอราคายืนยันแล้ว แต่ดีลยังไม่ปิดได้</div>
+            <div class="text-sm text-slate-500">ลูกค้ายืนยันสั่งซื้อในระบบใบเสนอราคาแล้ว แต่สถานะดีลยังไม่ใช่ปิดดีลได้ · ดีลขายตรงเท่านั้น · หายจากรายการเมื่อ Sale ปิดดีลได้ หรือธุรการยกเลิกการยืนยันใบ</div>
           </div>
-          <div class="bg-white rounded-2xl ring-1 ring-slate-100 shadow-sm p-4">
-            <div class="text-sm text-slate-500">ข้ออื่น ๆ</div>
-            <div class="text-sm text-slate-400 mt-1">เพิ่มทีหลัง</div>
+
+          <div v-if="loading" class="flex justify-center py-16"><div class="spinner w-10 h-10"></div></div>
+          <div v-else-if="!filteredConfirmed.length" class="text-center text-emerald-700 font-semibold py-14">✓ ไม่มีดีลที่ใบยืนยันแล้วแต่ยังไม่ปิดได้</div>
+          <div v-else class="overflow-x-auto">
+            <table class="w-full border-collapse text-sm min-w-[860px]">
+              <thead>
+                <tr class="bg-slate-50 text-[.75rem] font-bold text-slate-500 text-left">
+                  <th class="px-4 py-2.5">ดีล</th>
+                  <th class="px-3 py-2.5">สถานะดีล</th>
+                  <th class="px-3 py-2.5">ต้องทำอะไร</th>
+                  <th class="px-3 py-2.5">ใบที่ยืนยัน</th>
+                  <th class="px-3 py-2.5 text-right">มูลค่าดีล</th>
+                  <th class="px-4 py-2.5"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in filteredConfirmed" :key="r.project_code" class="border-t border-slate-100 align-top">
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">{{ r.client_name || '-' }}</div>
+                    <div class="text-xs text-slate-500">
+                      <span class="font-mono font-bold text-purple-700 bg-purple-50 rounded px-1.5 py-0.5">{{ r.project_code }}</span>
+                      <span v-if="r.title"> · {{ r.title }}</span> · {{ r.sale_name }}
+                    </div>
+                  </td>
+                  <td class="px-3 py-3 whitespace-nowrap">
+                    <span class="px-2 py-0.5 rounded-full text-xs font-bold" :class="stageOf(r.stage).cls">{{ stageOf(r.stage).label }}</span>
+                  </td>
+                  <td class="px-3 py-3">
+                    <div class="font-semibold" :class="r.issue_group === 'lost' ? 'text-rose-700' : 'text-amber-700'">{{ r.issue_group === 'lost' ? 'ข้อมูลขัดกัน' : 'ยังไม่ได้กดปิดดีล' }}</div>
+                    <div class="text-xs text-slate-500">{{ r.issue_group === 'lost' ? 'ดีลไม่สำเร็จ แต่ลูกค้ายืนยันใบแล้ว — ตรวจว่าได้งานหรือแพ้จริง' : 'ลูกค้ายืนยันใบแล้ว — ให้ Sale กดปิดดีล' }}</div>
+                  </td>
+                  <td class="px-3 py-3">
+                    <div class="font-semibold text-slate-800">{{ r.quotes }}</div>
+                    <div class="text-xs text-slate-500">ยืนยัน {{ shortDateThai(r.first_confirmed_at) }} · {{ daysText(r.days_since_confirmed) }}<span v-if="r.so_codes"> · SO {{ r.so_codes }}</span></div>
+                  </td>
+                  <td class="px-3 py-3 text-right whitespace-nowrap font-semibold text-slate-700">{{ r.value !== null ? formatPrice(r.value) : '(ว่าง)' }}</td>
+                  <td class="px-4 py-3">
+                    <div class="flex gap-2 justify-end">
+                      <a :href="'sales-pipeline.html?code=' + encodeURIComponent(r.project_code)"
+                        class="px-3 py-2 rounded-xl text-sm font-semibold bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 no-underline whitespace-nowrap">เปิดดีล</a>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100 overflow-hidden">
+        <div v-show="activeCheck === 'value'" class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100 overflow-hidden">
           <div class="px-5 py-3 border-b border-slate-100">
             <div class="font-bold text-slate-800">มูลค่าไม่ตรงกับใบเสนอราคา</div>
             <div class="text-sm text-slate-500">ควรเป็น = ยอดก่อน VAT รวมทุกเลข QT ที่ Rev ล่าสุด · ดีลขายตรงทุกสถานะ (รวมที่ปิดแล้ว) ยกเว้นไม่สำเร็จ</div>
@@ -104,7 +161,7 @@
 </div>
 
 <script src="shared/vue.global.prod.js"></script>
-<script src="shared/app.js?v=104"></script>
+<script src="shared/app.js?v=105"></script>
 <script>
 const { createApp } = Vue;
 const DQ_STAGES = {
@@ -113,6 +170,7 @@ const DQ_STAGES = {
   'Negotiating': { label: 'ต่อรอง/เจรจา',   cls: 'bg-amber-100 text-amber-800' },
   'Deal Signed': { label: 'ปิดดีลแล้ว',      cls: 'bg-emerald-100 text-emerald-800' },
   'Delivered':   { label: 'ส่งสินค้าแล้ว',   cls: 'bg-teal-100 text-teal-800' },
+  'Lost':        { label: 'ไม่สำเร็จ',       cls: 'bg-rose-100 text-rose-700' },
 };
 createApp({
   components: { AppNav, AppModal },
@@ -122,6 +180,8 @@ createApp({
       currentUser: null,
       loading: false,
       items: [],
+      confirmedItems: [],        // หัวข้อ 2: ใบยืนยันแล้ว แต่ดีลยังไม่ปิดได้
+      activeCheck: 'value',      // หัวข้อที่กำลังดู: value | confirmed
       canFix: false,
       saleFilter: '',
       savingCode: null,
@@ -129,8 +189,9 @@ createApp({
   },
   computed: {
     isSale() { return this.currentUser?.role === 'sale'; },
-    saleOptions() { return [...new Set(this.items.map(r => r.sale_name))].sort(); },
+    saleOptions() { return [...new Set([...this.items, ...this.confirmedItems].map(r => r.sale_name))].sort(); },
     filtered() { return this.saleFilter ? this.items.filter(r => r.sale_name === this.saleFilter) : this.items; },
+    filteredConfirmed() { return this.saleFilter ? this.confirmedItems.filter(r => r.sale_name === this.saleFilter) : this.confirmedItems; },
   },
   async mounted() {
     try {
@@ -146,11 +207,18 @@ createApp({
 
     async load() {
       this.loading = true;
-      const res = await apiCall('GET', 'api/data_quality.php?action=deal_value');
+      const [res, conf] = await Promise.all([
+        apiCall('GET', 'api/data_quality.php?action=deal_value'),
+        apiCall('GET', 'api/data_quality.php?action=confirmed_not_won'),
+      ]);
       if (res.success) { this.items = res.data.items; this.canFix = res.data.can_fix; }
       else await this.showAlert(res.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
+      if (conf.success) this.confirmedItems = conf.data.items;
+      else if (res.success) await this.showAlert(conf.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
       this.loading = false;
     },
+
+    daysText(days) { const n = Number(days); return n <= 0 ? 'วันนี้' : n + ' วันแล้ว'; },
 
     stageOf(stage) { return DQ_STAGES[stage] || { label: stage, cls: 'bg-slate-100 text-slate-600' }; },
 

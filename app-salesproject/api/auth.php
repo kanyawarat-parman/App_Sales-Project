@@ -5,6 +5,7 @@ header('X-Content-Type-Options: nosniff');
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../includes/usage_helper.php';
+require_once __DIR__ . '/../includes/pipeline_snapshot_helper.php';   // ยอดงานในมือรายวัน (รายงานกิจกรรมรายสัปดาห์ ข้อ 5 — 2026-12-02)
 
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
@@ -48,6 +49,7 @@ function login(): void {
     $_SESSION['user']          = $user;
     $_SESSION['last_activity'] = time();
     logUserActivity($db, $user, 'login');   // ประวัติการใช้งาน (รายงานการใช้งาน — 2026-09-30)
+    takePipelineSnapshotIfNeeded($db);      // เก็บยอดงานในมือของวันนี้ ถ้ายังไม่มี (วันละครั้ง — 2026-12-02) พลาดไม่กระทบการ login
 
     jsonResponse(true, $user, 'เข้าสู่ระบบสำเร็จ');
 }
@@ -73,6 +75,8 @@ function getMe(): void {
        ->execute([$page, $user['id']]);
     // ประวัติเปิดหน้า (รายงานการใช้งาน — 2026-09-30) — หน้า login เรียก me แค่เพื่อพาคนที่ล็อกอินแล้วไปหน้าอื่น ไม่นับ
     if ($page && $page !== 'login.html') logUserActivity($db, $user, 'page_view', $page);
+    // เก็บยอดงานในมือของวันนี้ ถ้ายังไม่มี (วันละครั้ง — 2026-12-02) คนที่ login ค้างข้ามวันก็ทำให้เกิดยอดของวันใหม่ได้
+    takePipelineSnapshotIfNeeded($db);
 
     jsonResponse(true, $user);
 }
