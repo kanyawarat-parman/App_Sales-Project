@@ -550,6 +550,15 @@ function createItem(PDO $db, array $user, array $body): void {
         ? (int)$body['assigned_to']
         : (int)$user['id'];
 
+    // ธุรการขายเปิดดีลแทน Sale (Sales Ops — ยืนยันจากผู้ใช้ 2026-12-04): บังคับเลือก Sale เจ้าของดีล และต้องเป็น Sale ที่ใช้งานอยู่
+    // ไม่ใช้ค่าตั้งต้นเป็นตัวธุรการเอง (ดีลจะไม่มี Sale ดูแล) — admin / หัวหน้า คงกติกาเดิม (ไม่เลือก = ตัวเอง)
+    if ($user['role'] === 'salesadmin') {
+        if (empty($body['assigned_to'])) jsonError(400, 'กรุณาเลือก Sale เจ้าของดีล');
+        $saleChk = $db->prepare("SELECT 1 FROM users WHERE id = ? AND role = 'sale' AND is_active = 1");
+        $saleChk->execute([$assignTo]);
+        if (!$saleChk->fetchColumn()) jsonError(400, 'Sale ที่เลือกไม่ถูกต้อง หรือไม่ได้ใช้งานแล้ว');
+    }
+
     // บังคับเลือกแหล่งที่มาเอง ไม่เติมค่าให้ (ยืนยันจากผู้ใช้ 2026-09-23) — เดิม fallback เป็น 'self_prospect' ซึ่งไม่มีอยู่ใน ENUM
     // ของ pipeline_items.source_type ทำให้ INSERT ล้มด้วย "Database error" ภาษาอังกฤษถ้าหน้าเว็บไม่ได้ส่งค่ามา
     $sourceType    = $body['source_type'] ?? '';
@@ -665,6 +674,8 @@ function createItem(PDO $db, array $user, array $body): void {
     if (in_array($body['stage'] ?? 'Interest', ['Deal Signed', 'Delivered'], true)) notifyDealWon($db, 'direct', (int)$id, $user);
     // ดีลขายตรงใหม่ → แจ้งหัวหน้า ตามแบบที่ admin ตั้ง (ทุกดีล / มูลค่าถึงเกณฑ์) (2026-10-21)
     notifyDealCreated($db, (int)$id, $user, 'create');
+    // คนอื่น (ธุรการ / หัวหน้า / admin) เปิดดีลให้ → แจ้ง Sale เจ้าของดีล (ยืนยันจากผู้ใช้ 2026-12-04)
+    if ($sourceType !== 'ebidding' && $assignTo !== (int)$user['id']) notifyDealCreatedForSale($db, (int)$id, $assignTo, $user);
 
     echo json_encode(['success' => true, 'id' => $id, 'message' => 'เพิ่มรายการสำเร็จ'], JSON_UNESCAPED_UNICODE);
 }
@@ -1138,6 +1149,32 @@ function transferImportDeal(PDO $db, array $user, int $id, int $newSale): void {
         'client' => $row['client_name'], 'value' => $row['value'], 'status' => 'ส่ง PI / ใบเสนอราคา',
         'from_name' => $from,
     ], 'deal_transferred', $sent['notification_id'], (int)$user['id']);
+}
+
+// แจ้ง Sale เจ้าของดีลว่ามีคนเปิดดีลให้ (Owner ≠ Creator แบบ Salesforce "Send notification email" — ยืนยันจากผู้ใช้ 2026-12-04)
+// ใช้เรื่องแจ้งเตือน deal_transferred เดิม (ดีลขายตรงมาเป็นของคุณ) — กระดิ่ง + LINE ตามหน้าตั้งค่าการแจ้งเตือน / ไม่ส่งอีเมล
+// แจ้งไม่สำเร็จไม่กระทบการสร้างดีล
+function notifyDealCreatedForSale(PDO $db, int $itemId, int $saleId, array $user): void {
+    try {
+        $st = $db->prepare("SELECT pi.project_code, pi.title, pi.value, COALESCE(a.name, pi.client_name) AS client
+                            FROM pipeline_items pi LEFT JOIN accounts a ON a.id = pi.account_id WHERE pi.id = ?");
+        $st->execute([$itemId]);
+        $deal = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$deal) return;
+        $nameStmt = $db->prepare('SELECT full_name FROM users WHERE id = ?');
+        $nameStmt->execute([$user['id']]);
+        $creator = $nameStmt->fetchColumn() ?: ($user['username'] ?? '');
+        $value = $deal['value'] !== null ? number_format((float)$deal['value'], 0, '.', ',') . ' บาท' : '-';
+        notify($db, 'deal_transferred', $saleId, [
+            'title'      => 'มีดีลขายตรงใหม่เปิดให้คุณ',
+            'body'       => "{$deal['project_code']} {$deal['title']} — เปิดโดย {$creator}",
+            'ref_id'     => $itemId,
+            'line_title' => '🆕 มีดีลขายตรงใหม่เปิดให้คุณ',
+            'line_body'  => "{$deal['project_code']} {$deal['title']}\nลูกค้า: " . ($deal['client'] ?: '-') . "\nมูลค่า: {$value}\nสถานะ: สนใจ / ติดต่อ\nเปิดโดย: {$creator}",
+        ], (int)$user['id']);
+    } catch (Throwable $e) {
+        error_log("[notify] deal_created_for_sale {$itemId}: " . $e->getMessage());
+    }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

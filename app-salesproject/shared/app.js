@@ -567,10 +567,11 @@ const AppNav = {
         // เพิ่ม isAdmin — ยืนยันจากผู้ใช้ 2026-09-22 ว่า "admin ต้องเห็นทุกเมนู" (admin เดิมไม่เห็นเมนูนี้)
         g.push({ href:'my-assignments.html', page:'my-assignments', label:'งานที่ได้รับ', icon:'my_assignments' });
       }
-      if (this.isAdmin || this.isManager || this.isSale || this.isViewer) {
+      // ธุรการขายเข้าได้แล้ว (ยืนยันจากผู้ใช้ 2026-12-04) — เห็นดีลทั้งทีม + สร้างดีลแทน Sale แต่ละคน (Sales Ops มาตรฐาน CRM)
+      if (this.isAdmin || this.isManager || this.isSale || this.isViewer || this.isSalesAdmin) {
         g.push({ href:'sales-pipeline.html', page:'sales-pipeline', label:'งานขายตรง (Sales Hunt)', icon:'sales_pipeline' });
       }
-      // คำขอใบเสนอราคา (Quote Request — 2026-10-14) — ทุก role: Sale เห็นของตัวเอง / ธุรการขายใช้ติดตามงานที่ต้องออกใบ (เห็นแค่รายการคำขอ ไม่เห็นหน้างานขายตรงทั้งหน้า)
+      // คำขอใบเสนอราคา (Quote Request — 2026-10-14) — ทุก role: Sale เห็นของตัวเอง / ธุรการขายใช้ติดตามงานที่ต้องออกใบ
       g.push({ href:'quote-requests.html', page:'quote-requests', label:'คำขอใบเสนอราคา', icon:'quote_request' });
       // ทะเบียนหน่วยงาน/บริษัทลูกค้า (CRM account) — ทุก role เข้าดู/แก้ไขได้เหมือนกัน เป็นข้อมูลอ้างอิงกลาง ไม่ใช่ข้อมูลอ่อนไหว (ยืนยันจากผู้ใช้ 2026-09-22)
       g.push({ href:'accounts.html', page:'accounts', label:'หน่วยงาน/ลูกค้า', icon:'accounts' });

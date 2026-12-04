@@ -99,7 +99,7 @@ function createQuoteRequest(PDO $db, array $user): void {
     $body = quoteRequestBody();
     $deal = quoteRequestDeal($db, trim($body['project_code'] ?? ''));
     if (!$deal) jsonResponse(false, null, 'ไม่พบงาน', 404);
-    if (!canRequestQuote($user, $deal)) jsonResponse(false, null, 'ขอใบเสนอราคาได้เฉพาะ Sale เจ้าของงาน', 403);
+    if (!canRequestQuote($user, $deal)) jsonResponse(false, null, 'ขอใบเสนอราคาได้เฉพาะ Sale เจ้าของงาน หรือธุรการขาย', 403);
     $block = quoteRequestBlockReason($db, $deal);
     if ($block) jsonResponse(false, null, $block, 400);
 
@@ -193,7 +193,7 @@ function addQuoteRequestFiles(PDO $db, array $user): void {
     if (!$req) jsonResponse(false, null, 'ไม่พบคำขอ', 404);
     $deal = quoteRequestDeal($db, (string)$req['project_code']);
     if (!$deal || (int)$deal['id'] !== (int)$req['pipeline_item_id']) jsonResponse(false, null, 'ไม่พบงาน', 404);
-    if (!canRequestQuote($user, $deal)) jsonResponse(false, null, 'แนบไฟล์ได้เฉพาะ Sale เจ้าของงาน', 403);
+    if (!canRequestQuote($user, $deal)) jsonResponse(false, null, 'แนบไฟล์ได้เฉพาะ Sale เจ้าของงาน หรือธุรการขาย', 403);
     if (!in_array($req['status'], QUOTE_REQUEST_OPEN_STATUSES, true)) jsonResponse(false, null, 'คำขอนี้' . QUOTE_REQUEST_STATUS_LABELS[$req['status']] . ' แนบไฟล์เพิ่มไม่ได้', 400);
 
     $linked = $db->prepare('SELECT pipeline_item_file_id FROM quote_request_files WHERE quote_request_id = ?');

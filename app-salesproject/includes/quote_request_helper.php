@@ -63,9 +63,11 @@ function quoteRequestBlockReason(PDO $db, array $deal): ?string {
     return null;
 }
 
-// สิทธิ์ขอใบเสนอราคา: Sale เจ้าของดีล + admin (ธุรการเห็นแค่รายการคำขอ ไม่ได้ขอเอง — ยืนยันจากผู้ใช้ 2026-10-14)
+// สิทธิ์ขอใบเสนอราคา: Sale เจ้าของดีล + ธุรการขาย + admin
+// ธุรการขอแทน Sale ได้ (ยืนยันจากผู้ใช้ 2026-12-04 — เดิม 2026-10-14 ธุรการเห็นแค่รายการคำขอ ไม่ได้ขอเอง)
+// ใบยังผูก Sale เจ้าของดีลเหมือนเดิม (ระบบใบเสนอราคาล็อกตาม Salemanid ของเจ้าของดีล ไม่ใช่คนขอ)
 function canRequestQuote(array $user, array $deal): bool {
-    if ($user['role'] === 'admin') return true;
+    if (in_array($user['role'], ['admin', 'salesadmin'], true)) return true;
     return $user['role'] === 'sale' && (int)$deal['assigned_to'] === (int)$user['id'];
 }
 
@@ -519,7 +521,10 @@ function notifyQuoteRequested(PDO $db, int $quoteRequestId, array $user): void {
                           . ($note !== '' ? "\nรายละเอียด: " . mb_substr($note, 0, 300) : '')
                           . ($fileCount ? "\n📎 แนบไฟล์ {$fileCount} ไฟล์ — เปิดดูในคำขอ" : ''),
         ];
-        $admins = $db->query("SELECT id FROM users WHERE role = 'salesadmin' AND is_active = 1")->fetchAll(PDO::FETCH_COLUMN);
+        // ธุรการขอเอง (2026-12-04) — ไม่แจ้งตัวผู้ขอ แจ้งธุรการคนอื่น
+        $adminStmt = $db->prepare("SELECT id FROM users WHERE role = 'salesadmin' AND is_active = 1 AND id <> ?");
+        $adminStmt->execute([(int)$user['id']]);
+        $admins = $adminStmt->fetchAll(PDO::FETCH_COLUMN);
         foreach ($admins as $adminId) notify($db, 'quote_requested', (int)$adminId, $data, (int)$user['id']);
     } catch (Throwable $e) {
         error_log("[notify] quote_requested {$quoteRequestId}: " . $e->getMessage());

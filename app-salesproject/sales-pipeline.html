@@ -67,7 +67,7 @@
         </h2>
         <div class="ml-auto flex items-center gap-1.5 flex-wrap">
           <!-- เพิ่ม admin — ยืนยันจากผู้ใช้ 2026-09-25 (กฎเดิม 2026-09-22: admin ต้องเห็น/ทำได้ทุกอย่าง) admin เลือกเจ้าของงาน (sale) ได้ในกล่อง ⑤ เหมือน manager -->
-          <button v-if="['admin','manager','sale'].includes(currentUser?.role)"
+          <button v-if="['admin','manager','sale','salesadmin'].includes(currentUser?.role)"
             class="shrink-0 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-sm font-bold bg-green-600 hover:bg-green-700 text-white border-0 cursor-pointer min-h-[34px]"
             @click="openSpForm(null)">+ สร้างงาน/ดีลใหม่</button>
           <!-- แหล่งที่มา + ช่วงเวลา: ตัวกรองระดับหน้า ยิง API ใหม่ กระทบข้อมูลทั้งหน้า (สถิติด้านบน + รายการด้านล่าง) จึงอยู่แถวหัวข้อ ไม่ใช่ในการ์ดรายการ
@@ -793,6 +793,17 @@
               <span class="w-7 h-7 rounded-full bg-teal-600 text-white text-sm font-bold flex items-center justify-center shrink-0">1</span>
               <h3 class="text-base font-bold text-slate-800">ข้อมูลลูกค้าในดีลการขายครั้งนี้</h3>
             </div>
+            <!-- เปิดดีลแทน Sale (ยืนยันจากผู้ใช้ 2026-12-04): ธุรการ/หัวหน้า/admin เลือก Sale เจ้าของดีลก่อนเลือกลูกค้า
+                 เพื่อให้คำเตือน "ลูกค้ามี Sale คนอื่นดูแล" (spAccountOwnedByOther) เทียบกับ Sale ที่เลือก ไม่ใช่คนที่กำลังกรอก
+                 เฉพาะดีลใหม่ — ดีลเดิมเปลี่ยนเจ้าของที่กล่องแผนติดตาม (ขั้น 8) เหมือนเดิม -->
+            <div v-if="!spForm.id && isSecretary && !isViewer" class="rounded-xl bg-white border border-slate-200 px-3 sm:px-4 py-3">
+              <label class="block text-sm font-bold text-slate-700 pb-2 mb-3 border-b border-slate-100">เปิดดีลนี้ให้ Sale คนไหน<span v-if="currentUser?.role === 'salesadmin'" class="text-red-500"> *</span></label>
+              <select v-model="spForm.assigned_to" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 bg-white">
+                <option value="">-- เลือก Sale --</option>
+                <option v-for="u in salesUsers" :key="u.id" :value="u.id">{{ u.full_name }}</option>
+              </select>
+              <div class="text-sm text-slate-500 mt-1.5">ดีลจะเป็นของ Sale คนนี้ และระบบแจ้ง Sale ให้ทราบ</div>
+            </div>
             <!-- การ์ด ลูกค้า (ผู้ซื้อ / ผู้จ่ายเงิน) — ขั้น 1 แยก 3 การ์ด: ลูกค้า / ดีลนี้ขายแบบไหน / ผู้ติดต่อในดีลนี้ (ยืนยัน mockup จากผู้ใช้ 2026-11-20) -->
             <div class="rounded-xl bg-white border border-slate-200 px-3 sm:px-4 py-3">
               <div class="flex items-center gap-1.5 text-sm font-bold text-slate-700 pb-2 mb-3 border-b border-slate-100">ชื่อลูกค้า (ผู้ซื้อ / ผู้จ่ายเงิน) <span v-if="!spForm.id" class="text-red-500">*</span> <button type="button" @click.prevent="spFieldHelp='customer'" class="inline-flex items-center justify-center w-5 h-5 -my-1 bg-transparent border-0 p-0 rounded-full cursor-pointer text-slate-400 hover:text-teal-700 hover:bg-teal-50" title="ส่วนนี้คืออะไร" aria-label="คำอธิบาย ลูกค้า"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="11"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></button></div>
@@ -1303,14 +1314,15 @@
               <textarea v-model="spForm.notes" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 bg-white resize-y" rows="2" placeholder="รายละเอียดเพิ่มเติม ข้อตกลงพิเศษ ฯลฯ" style="min-height:70px"></textarea>
             </div>
             <!-- เจ้าของงาน — ธุรการ/ผู้จัดการ/admin เลือกคนได้ / sale แสดงชื่อตัวเองเป็นข้อความเล็ก (แก้ไม่ได้อยู่แล้ว ไม่ต้องเป็นช่องใหญ่) -->
-            <div v-if="isSecretary">
-              <label class="block text-sm font-semibold text-slate-700 mb-1">เจ้าของงานที่รับผิดชอบ</label>
+            <!-- ดีลใหม่: ธุรการ/หัวหน้า/admin เลือก Sale ที่ขั้น 1 แล้ว (2026-12-04) — ที่นี่ใช้ตอนแก้ดีลเดิม -->
+            <div v-if="isSecretary && spForm.id">
+              <label class="block text-sm font-semibold text-slate-700 mb-1">เจ้าของงานที่รับผิดชอบ<span v-if="currentUser?.role === 'salesadmin'" class="text-red-500"> *</span></label>
               <select v-model="spForm.assigned_to" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100 bg-white">
                 <option value="">-- เลือก Sale --</option>
                 <option v-for="u in salesUsers" :key="u.id" :value="u.id">{{ u.full_name }}</option>
               </select>
             </div>
-            <div v-else class="text-sm text-slate-500">เจ้าของงาน: <span class="font-semibold text-slate-700">{{ currentUser?.full_name }}</span></div>
+            <div v-else-if="!isSecretary" class="text-sm text-slate-500">เจ้าของงาน: <span class="font-semibold text-slate-700">{{ currentUser?.full_name }}</span></div>
           </section>
 
           <!-- 8 ตรวจก่อนบันทึก — แยกจากขั้นแผนติดตามเป็นขั้นของตัวเอง เฉพาะดีลใหม่ (ยืนยันจากผู้ใช้ 2026-11-23) -->
@@ -1874,7 +1886,7 @@
 </div>
 
 <script src="shared/vue.global.prod.js"></script>
-<script src="shared/app.js?v=105"></script>
+<script src="shared/app.js?v=106"></script>
 <script>
 const { createApp } = Vue;
 // ช่องในฟอร์มดีลที่ตรวจว่ามีคนเปลี่ยนหลังเปิดหน้าต่าง (กันบันทึกทับ — 2026-10-30) ต้องตรงกับ $lockFields ใน api/pipeline_items.php updateItem()
@@ -2273,14 +2285,15 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
       // ไม่เลือกเจ้าของงาน = ระบบบันทึกเป็นผู้ที่ login (ดู submitSpForm) จึงแสดงชื่อตัวเอง
       const owner = (f.assigned_to && this.salesUsers.find(u => String(u.id) === String(f.assigned_to))?.full_name) || this.currentUser?.full_name || '';
       const groups = [
-        { step: 1, title: 'ลูกค้าและผู้ติดต่อ', rows: [['ลูกค้า', f.account_name], ['ผู้ติดต่อ', contacts]] },
+        // ธุรการ/หัวหน้า/admin เลือก Sale ที่ขั้น 1 (2026-12-04) → แสดงเจ้าของดีลในกล่องขั้น 1 / Sale สร้างเองแสดงที่ขั้น 8 เหมือนเดิม
+        { step: 1, title: 'ลูกค้าและผู้ติดต่อ', rows: [...(this.isSecretary ? [['เปิดดีลให้ Sale', owner]] : []), ['ลูกค้า', f.account_name], ['ผู้ติดต่อ', contacts]] },
         { step: 2, title: 'บทบาทลูกค้า', rows: [['ลูกค้าเป็น', roleKind], ['ประเภท', roleType]] },
         { step: 3, title: 'ลูกค้าปลายทาง', rows: [['ชื่อลูกค้าปลายทาง', endUser], ['กลุ่มตลาด', market]] },
         { step: 4, title: 'สินค้า', rows: [['รายการสินค้า', f.title], ['หมวด / แบรนด์', [f.product_category, f.brand].filter(Boolean).join(' / ')]] },
         { step: 5, title: 'ที่มาและประเภทดีล', rows: [['ที่มา', source], ['ประเภทดีล', dealType], ['ค่าตอบแทนคนกลาง', f.fee_structure]] },
         { step: 6, title: 'มูลค่าและโอกาสปิดดีล', rows: [['มูลค่า', valueText], ['โอกาสปิดดีล', f.win_probability !== '' && f.win_probability != null ? f.win_probability + '%' : ''], ['คาดปิดดีล', f.expected_close ? this.spThaiDate(f.expected_close) : ''], ['ความสำคัญ', prio]] },
         { step: 7, title: 'คู่แข่ง', rows: [['มีคู่แข่งไหม', { has: 'มีคู่แข่ง', none: 'ไม่มีคู่แข่ง', unknown: 'ยังไม่ทราบ' }[f.competitor_mode] || ''], ['คู่แข่ง', f.competitor_mode === 'has' ? this.spCompetitorSummary : '']] },
-        { step: 8, title: 'แผนติดตาม', rows: [['สิ่งที่ต้องทำต่อ', String(f.next_action || '').trim()], ['นัดติดตาม', f.next_followup_date ? this.spThaiDate(f.next_followup_date) : ''], ['หมายเหตุ', f.notes], ['เจ้าของงาน', owner]] },
+        { step: 8, title: 'แผนติดตาม', rows: [['สิ่งที่ต้องทำต่อ', String(f.next_action || '').trim()], ['นัดติดตาม', f.next_followup_date ? this.spThaiDate(f.next_followup_date) : ''], ['หมายเหตุ', f.notes], ...(this.isSecretary ? [] : [['เจ้าของงาน', owner]])] },
       ];
       return groups;   // แสดงครบทุกกล่องเสมอ — ข้อมูลไหนยังไม่กำหนดเห็นเป็น "-"
     },
@@ -2515,9 +2528,7 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
       const res = await apiCall('GET', 'api/auth.php?action=me');
       if (!res.success) { window.location.href = 'login.html'; return; }
       this.currentUser = res.data;
-      if (this.currentUser.role === 'salesadmin') {
-        window.location.href = 'dashboard.html'; return;
-      }
+      // ธุรการขายเข้าหน้านี้ได้แล้ว (ยืนยันจากผู้ใช้ 2026-12-04) — เดิมส่งกลับ dashboard / ตอนนี้เห็นทั้งทีม (isSecretary) + สร้างดีลแทน Sale
     } catch { window.location.href = 'login.html'; return; }
     this.authReady = true;
     window.appVue = this;
@@ -3343,6 +3354,8 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
       const f = this.spForm;
       const isEmpty = v => v === '' || v === null || v === undefined;
       if (step === 1) {
+        // ธุรการเปิดดีลใหม่แทน Sale — เลือก Sale ก่อนลูกค้า (ยืนยันจากผู้ใช้ 2026-12-04)
+        if (!f.id && this.currentUser?.role === 'salesadmin' && !f.assigned_to) return 'กรุณาเลือก Sale ที่จะเปิดดีลนี้ให้';
         if (!f.id && !f.account_id) return 'กรุณาเลือกลูกค้า หรือสร้างลูกค้าใหม่';
         if (!f.id && !this.spContactRows.some(c => c.selected)) return 'กรุณาเลือกหรือเพิ่มผู้ติดต่อในดีลอย่างน้อย 1 คน';
       }
@@ -3391,6 +3404,10 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
         if (f.competitor_mode === 'has' && !f.competitor_ids.length && !f.competitor_other_on) return 'กรุณาติ๊กคู่แข่งอย่างน้อย 1 ราย';
         if (!f.id && !f.competitor_ids.length && !f.competitor_other_on) return 'กรุณาเลือกคู่แข่ง (ถ้าไม่มีหรือไม่ทราบ ให้เลือก "ไม่มีคู่แข่ง" หรือ "ยังไม่ทราบ")';
       }
+      if (step === 8) {
+        // ดีลเดิม: ธุรการล้างช่อง Sale เจ้าของดีลไม่ได้ (ดีลใหม่ตรวจที่ขั้น 1) / API ตรวจซ้ำตอนสร้าง
+        if (f.id && this.currentUser?.role === 'salesadmin' && !f.assigned_to) return 'กรุณาเลือก Sale เจ้าของดีล (เจ้าของงานที่รับผิดชอบ)';
+      }
       return '';
     },
 
@@ -3405,7 +3422,7 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
     },
 
     async submitSpForm() {
-      for (const step of [1, 2, 3, 4, 5, 6, 7]) {
+      for (const step of [1, 2, 3, 4, 5, 6, 7, 8]) {
         const message = this.spStepError(step);
         if (message) {
           if (!this.spForm.id) this.spWizardGo(step);
