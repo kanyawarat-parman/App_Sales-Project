@@ -34,6 +34,8 @@ function viewNotifiedRecord(PDO $db): void {
         jsonResponse(false, ['reason' => 'login_required', 'login_next' => $loginNext], 'ลิงก์นี้หมดอายุ หรือเรื่องนี้ต้องเข้าระบบก่อนดู', 403);
     }
 
+    // รายงานรายสัปดาห์ไม่ใช่งานเดียว — หน้าดูอย่างเดียวคือ weekly-report.html?t= (2026-12-05)
+    if (notifyIsWeeklyReport($delivery)) jsonResponse(false, ['reason' => 'weekly_report', 'redirect' => 'weekly-report.html?t=' . $token], 'ลิงก์นี้เป็นรายงานกิจกรรมรายสัปดาห์', 409);
     $kind  = notifyRecordKind($delivery['ref_type']);
     $refId = (int)$delivery['ref_id'];
     $job = $kind === 'bid' ? bidSummary($db, $refId) : dealSummary($db, $refId);

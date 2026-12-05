@@ -11,6 +11,7 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../includes/pipeline_snapshot_helper.php';   // ข้อ 5 Weighted pipeline (ยอดรายวัน)
+require_once __DIR__ . '/../includes/notify_helper.php';             // ส่งรายงานทาง LINE + ลิงก์ดูอย่างเดียว (2026-12-05)
 
 const WEEKLY_ACTIVITIES = [
     'opened' => 'Order ใหม่ (ดีลที่เปิด)',
@@ -32,15 +33,31 @@ const WEEKLY_OPEN_STAGES = ['Interest', 'Send PI', 'Negotiating', 'รอดำ�
 const WEEKLY_STALE_DAYS  = 14;   // ไม่อัปเดตเกินกี่วัน = ค้าง (เท่ากับ usage_stale_days ของรายงานการใช้งานระบบ)
 const WEEKLY_NEVER_DAYS  = 7;    // สร้างมาเกินกี่วันแล้วยังไม่เคยอัปเดต = "สร้างแล้วไม่เคยอัปเดต"
 
-$user   = requireRole(['admin', 'manager', 'viewer']);
-$db     = (new Database())->getConnection();
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? 'summary';
+
+// เปิดจากปุ่ม "ดูรายงาน" ใน LINE โดยไม่ต้อง login (ยืนยันจากผู้ใช้ 2026-12-05) — ตั้งใจไม่ผ่าน requireRole แต่ต้องมีรหัสลิงก์ (click_token) ที่ถูกต้อง
+// มาตรฐาน: ลิงก์ดูอย่างเดียวแบบมีรหัสลับ (แบบ notify-view.html) — เห็นเฉพาะสัปดาห์ที่ส่ง / หมดอายุ NOTIFY_PUBLIC_VIEW_DAYS วัน
+//   / admin ปิด "ดูโดยไม่ต้อง login" ของเรื่องนี้ในหน้าตั้งค่าการแจ้งเตือนแล้วลิงก์เก่าใช้ไม่ได้ทันที
+if ($method === 'GET' && $action === 'public_summary') {
+    weeklyPublicSummary((new Database())->getConnection());
+    exit;
+}
+
+$user   = requireRole(['admin', 'manager', 'viewer']);
+$db     = (new Database())->getConnection();
 
 switch ($method) {
     case 'GET':
         switch ($action) {
-            case 'summary': weeklySummary($db); break;
+            case 'summary':      weeklySummary($db); break;
+            case 'send_preview': requireRole(['admin']); weeklySendPreview($db); break;
+            default: jsonResponse(false, null, 'Unknown action', 400);
+        }
+        break;
+    case 'POST':
+        switch ($action) {
+            case 'send_line': requireRole(['admin']); weeklySendLine($db, $user); break;
             default: jsonResponse(false, null, 'Unknown action', 400);
         }
         break;
@@ -83,7 +100,8 @@ function weeklyEventsSql(): string {
         WHERE l.event_at >= :from3 AND l.event_at < :to3";
 }
 
-function weeklySummary(PDO $db): void {
+// $extra = ข้อมูลเพิ่มในคำตอบ (โหมดดูอย่างเดียวจากลิงก์ LINE ใส่ public_view)
+function weeklySummary(PDO $db, array $extra = []): void {
     $today   = date('Y-m-d');
     $thisMon = weeklyMonday($today);
     // ค่าตั้งต้น = สัปดาห์ที่จบแล้วล่าสุด / เลือกสัปดาห์อื่นด้วย ?week=วันใดก็ได้ในสัปดาห์นั้น (ห้ามเกินสัปดาห์ปัจจุบัน)
@@ -209,7 +227,147 @@ function weeklySummary(PDO $db): void {
         'weighted'   => ['available' => $weighted['available'], 'now_date' => $weighted['now_date'], 'prev_date' => $weighted['prev_date'],
                          'since' => $weighted['since'], 'is_live' => $weighted['is_live']],
         'people'     => array_values($rows),
+    ] + $extra);
+}
+
+// ─── ส่งรายงานทาง LINE (Report Subscription แบบกดส่งเอง — ยืนยันจากผู้ใช้ 2026-12-05) ───
+// admin กดปุ่มในหน้ารายงาน → แจ้งหัวหน้า (manager) + ผู้บริหาร (viewer) ทุกคนที่ใช้งานอยู่ / ส่งแค่ลิงก์ ไม่สรุปยอด
+// กระดิ่งขึ้นทุกคนเสมอ / LINE ตามการตั้งค่าเรื่อง (notification_types) + ผู้รับ — ยังไม่ตั้งเวลาส่งอัตโนมัติ (cron)
+
+// วันจันทร์ของสัปดาห์จากค่า week ที่ส่งมา (วันใดก็ได้ในสัปดาห์) — ห้ามเกินสัปดาห์ปัจจุบัน / ไม่ถูกต้อง = null
+function weeklySendMonday(string $week): ?string {
+    $d = DateTime::createFromFormat('Y-m-d', $week);
+    if (!$d || $d->format('Y-m-d') !== $week) return null;
+    $mon = weeklyMonday($week);
+    return $mon > weeklyMonday(date('Y-m-d')) ? null : $mon;
+}
+
+// "จันทร์ 23/11 – อาทิตย์ 29/11/2569" (เหมือน weekLabel() ในหน้ารายงาน)
+function weeklyLabelThai(string $monday): string {
+    $sun = date('Y-m-d', strtotime($monday . ' +6 days'));
+    return 'จันทร์ ' . date('d/m', strtotime($monday)) . ' – อาทิตย์ ' . date('d/m', strtotime($sun)) . '/' . ((int)date('Y', strtotime($sun)) + 543);
+}
+
+function weeklyThaiDate(string $date): string {
+    return date('d/m/', strtotime($date)) . ((int)date('Y', strtotime($date)) + 543);
+}
+
+// ผู้รับ: หัวหน้า + ผู้บริหารที่ใช้งานอยู่
+function weeklyReportRecipients(PDO $db): array {
+    $roles = array_keys(WEEKLY_REPORT_NOTIFY_ROLES);
+    $in = implode(',', array_fill(0, count($roles), '?'));
+    $st = $db->prepare("SELECT id, full_name, role FROM users WHERE is_active = 1 AND role IN ($in) ORDER BY FIELD(role, $in), full_name");
+    $st->execute(array_merge($roles, $roles));
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+}
+
+// คนที่ admin เอาติ๊กออกในหน้าต่างยืนยัน (Report Subscription เลือกผู้รับรายคน — ยืนยันจากผู้ใช้ 2026-12-05)
+// เก็บเป็น "รายชื่อที่ไม่ส่ง" (JSON user id) ใน app_config.weekly_report_excluded_users — หัวหน้า/ผู้บริหารคนใหม่จึงติ๊กไว้ให้ก่อน ไม่ตกหล่น
+// ตัวอย่าง: ผู้ใช้ role viewer ที่ไม่ใช่ผู้บริหารจริง (แค่เข้าดูข้อมูล) ไม่ต้องได้รายงานนี้
+function weeklyExcludedUserIds(PDO $db): array {
+    $st = $db->prepare("SELECT value FROM app_config WHERE `key` = 'weekly_report_excluded_users'");
+    $st->execute();
+    $ids = json_decode((string)$st->fetchColumn(), true);
+    return is_array($ids) ? array_values(array_map('intval', $ids)) : [];
+}
+
+// บันทึกรายชื่อที่ไม่ส่ง — เปลี่ยน updated_by เฉพาะเมื่อค่าเปลี่ยนจริง (กฎการสร้าง Database ข้อ 1)
+function weeklySaveExcludedUserIds(PDO $db, array $ids, int $userId): void {
+    sort($ids);
+    $db->prepare('INSERT INTO app_config (`key`, value, created_by, updated_by) VALUES (?, ?, ?, ?)
+                  ON DUPLICATE KEY UPDATE updated_by = IF(value <=> VALUES(value), updated_by, VALUES(updated_by)), value = VALUES(value)')
+       ->execute(['weekly_report_excluded_users', json_encode(array_values($ids)), $userId, $userId]);
+}
+
+// ข้อมูลหน้าต่างยืนยันก่อนส่ง: ผู้รับ (checked = ติ๊กไว้ / ไม่อยู่ในรายชื่อที่ไม่ส่ง) + ใครได้ LINE / ใครได้แค่กระดิ่ง (พร้อมสาเหตุ) + เคยส่งสัปดาห์นี้แล้วหรือยัง
+function weeklySendPreview(PDO $db): void {
+    $mon = weeklySendMonday(trim((string)($_GET['week'] ?? '')));
+    if (!$mon) jsonResponse(false, null, 'สัปดาห์ไม่ถูกต้อง', 400);
+    $people   = [];
+    $excluded = weeklyExcludedUserIds($db);
+    foreach (weeklyReportRecipients($db) as $u) {
+        $type = WEEKLY_REPORT_NOTIFY_ROLES[$u['role']];
+        $skip = notifySkipReason($db, $type, notifyLoadUser($db, (int)$u['id']), 'line');
+        $people[] = ['user_id' => (int)$u['id'], 'full_name' => $u['full_name'], 'role' => $u['role'], 'line' => $skip === null, 'reason' => $skip,
+                     'checked' => !in_array((int)$u['id'], $excluded, true)];
+    }
+    $last = $db->prepare("SELECT MAX(created_at) AS sent_at, COUNT(DISTINCT user_id) AS people FROM notifications WHERE ref_type = 'weekly_report' AND ref_id = ?");
+    $last->execute([(int)str_replace('-', '', $mon)]);
+    $sent = $last->fetch(PDO::FETCH_ASSOC);
+    jsonResponse(true, [
+        'week'        => ['start' => $mon, 'end' => date('Y-m-d', strtotime($mon . ' +6 days'))],
+        'week_label'  => weeklyLabelThai($mon),
+        'expires_at'  => date('Y-m-d', strtotime('+' . NOTIFY_PUBLIC_VIEW_DAYS . ' days')),
+        'recipients'  => $people,
+        'last_sent'   => $sent && $sent['sent_at'] ? ['sent_at' => $sent['sent_at'], 'people' => (int)$sent['people']] : null,
     ]);
+}
+
+function weeklySendLine(PDO $db, array $user): void {
+    $body = json_decode(file_get_contents('php://input'), true) ?: [];
+    $mon  = weeklySendMonday(trim((string)($body['week'] ?? '')));
+    if (!$mon) jsonResponse(false, null, 'สัปดาห์ไม่ถูกต้อง', 400);
+    $recipients = weeklyReportRecipients($db);
+    if (!$recipients) jsonResponse(false, null, 'ยังไม่มีหัวหน้าหรือผู้บริหารที่ใช้งานอยู่ในระบบ', 400);
+    // ส่งเฉพาะคนที่ติ๊ก (user_ids) — รับเฉพาะ id ที่อยู่ในกลุ่มผู้รับจริง / คนที่ไม่ติ๊กจำไว้เป็นรายชื่อที่ไม่ส่งครั้งต่อไป
+    if (!isset($body['user_ids']) || !is_array($body['user_ids'])) jsonResponse(false, null, 'กรุณาเลือกผู้รับ', 400);
+    $chosen   = array_map('intval', $body['user_ids']);
+    $allIds   = array_map(fn($u) => (int)$u['id'], $recipients);
+    $selected = array_values(array_filter($recipients, fn($u) => in_array((int)$u['id'], $chosen, true)));
+    if (!$selected) jsonResponse(false, null, 'กรุณาเลือกผู้รับอย่างน้อย 1 คน', 400);
+    $notChosen = array_values(array_diff($allIds, $chosen));
+    // คนที่ไม่ได้อยู่ในกลุ่มผู้รับตอนนี้ (ปิดใช้งาน / เปลี่ยน role) แต่เคยอยู่ในรายชื่อที่ไม่ส่ง — เก็บไว้ เผื่อกลับมา
+    $keepOld = array_values(array_diff(weeklyExcludedUserIds($db), $allIds));
+    weeklySaveExcludedUserIds($db, array_values(array_unique(array_merge($notChosen, $keepOld))), (int)$user['id']);
+
+    $label   = weeklyLabelThai($mon);
+    $expires = weeklyThaiDate(date('Y-m-d', strtotime('+' . NOTIFY_PUBLIC_VIEW_DAYS . ' days')));
+    $data = [
+        'title'       => '📊 รายงานกิจกรรมรายสัปดาห์',
+        'body'        => "สัปดาห์ {$label} พร้อมให้ดูแล้ว",
+        'ref_type'    => 'weekly_report',
+        'ref_id'      => (int)str_replace('-', '', $mon),     // วันจันทร์ของสัปดาห์ YYYYMMDD
+        'page'        => 'weekly-report.html?week=' . $mon,
+        'line_title'  => '📊 รายงานกิจกรรมรายสัปดาห์',
+        'line_body'   => "สัปดาห์ {$label}\nกิจกรรมของ Sales แต่ละคน พร้อมให้ดูแล้ว\nลิงก์ใช้ได้ถึง {$expires}",
+        'line_button' => 'ดูรายงาน',
+        'defer_line'  => true,     // ตอบหน้าเว็บก่อน แล้วค่อยส่ง LINE ทีละคน
+    ];
+    $bell = 0; $line = 0;
+    foreach ($selected as $u) {
+        $type = WEEKLY_REPORT_NOTIFY_ROLES[$u['role']];
+        $willLine = notifySkipReason($db, $type, notifyLoadUser($db, (int)$u['id']), 'line') === null;
+        $r = notify($db, $type, (int)$u['id'], $data, (int)$user['id']);
+        if ($r['bell']) $bell++;
+        if ($r['bell'] && $willLine) $line++;
+    }
+    jsonResponse(true, ['bell' => $bell, 'line' => $line, 'week_label' => $label],
+        "ส่งรายงานสัปดาห์ {$label} แล้ว — ส่ง LINE {$line} คน / แจ้งในกระดิ่ง {$bell} คน");
+}
+
+// ─── ดูรายงานจากลิงก์ใน LINE โดยไม่ต้อง login ───
+function weeklyPublicSummary(PDO $db): void {
+    $token    = (string)($_GET['t'] ?? '');
+    $delivery = notifyDeliveryByToken($db, $token);
+    if (!$delivery || !notifyIsWeeklyReport($delivery)) jsonResponse(false, ['reason' => 'not_found'], 'ไม่พบลิงก์นี้', 404);
+    $loginNext = 'api/notify_click.php?t=' . $token;   // ปุ่ม "เข้าระบบ" → login → เปิดรายงานสัปดาห์นั้น
+    if (!notifyPublicViewAllowed($db, $delivery)) {
+        jsonResponse(false, ['reason' => 'login_required', 'login_next' => $loginNext], 'ลิงก์นี้หมดอายุ หรือต้องเข้าระบบก่อนดูรายงาน', 403);
+    }
+    $d = DateTime::createFromFormat('Ymd', (string)$delivery['ref_id']);
+    if (!$d) jsonResponse(false, ['reason' => 'not_found'], 'ไม่พบสัปดาห์ของรายงานนี้', 404);
+
+    // นับว่ากดดูแล้ว (หน้านี้ต้องรัน JavaScript — ระบบสแกนลิงก์ไม่ถูกนับ)
+    if ($delivery['clicked_at'] === null) {
+        $db->prepare('UPDATE notification_deliveries SET clicked_at = NOW(), updated_by = ? WHERE delivery_id = ? AND clicked_at IS NULL')
+           ->execute([$delivery['user_id'], $delivery['delivery_id']]);
+    }
+    $_GET['week'] = $d->format('Y-m-d');   // บังคับสัปดาห์ตามที่ส่ง — เปลี่ยนสัปดาห์จากลิงก์ไม่ได้
+    weeklySummary($db, ['public_view' => [
+        'recipient'  => $delivery['user_name'],
+        'expires_at' => date('Y-m-d', strtotime($delivery['created_at']) + NOTIFY_PUBLIC_VIEW_DAYS * 86400),
+        'login_next' => $loginNext,
+    ]]);
 }
 
 

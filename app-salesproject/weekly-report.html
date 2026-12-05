@@ -16,50 +16,118 @@
   </div>
 
   <template v-else>
-    <app-nav :user="currentUser" page="weekly-report" ref="nav"></app-nav>
+    <!-- เปิดจากลิงก์ใน LINE (?t=) = โหมดดูอย่างเดียว ไม่ได้ login → ไม่มีเมนู (2026-12-05) -->
+    <app-nav v-if="!publicMode" :user="currentUser" page="weekly-report" ref="nav"></app-nav>
 
-    <div class="md:ml-60 min-h-screen flex flex-col">
+    <div class="min-h-screen flex flex-col" :class="publicMode ? '' : 'md:ml-60'">
       <header class="bg-white border-b border-slate-100 px-5 py-2.5 flex items-center gap-3 shadow-sm min-h-[56px] flex-wrap">
         <h1 class="text-base font-bold text-slate-700 flex items-center gap-2">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><polyline points="8 16 11 19 16 13"/></svg>
           รายงานกิจกรรมรายสัปดาห์
         </h1>
+        <!-- มือถือ: คำอธิบายทั้งหน้าย้ายเข้า ⓘ (2026-12-05) -->
+        <button type="button" @click="helpOpen = true" aria-label="แต่ละค่าคิดมาจากไหน" class="md:hidden ml-auto bg-transparent border-0 cursor-pointer text-xl leading-none text-slate-400 hover:text-teal-700 px-1">ⓘ</button>
       </header>
 
       <main class="flex-1 w-full max-w-[1400px] mx-auto px-4 pb-24 pt-5 md:px-6 md:py-6">
-        <!-- รายงานกิจกรรมรายสัปดาห์ (Weekly Sales Activity Report — ยืนยันจากผู้ใช้ 2026-12-01)
-             ดูว่า Sale แต่ละคนทำอะไรบ้างในสัปดาห์ (จันทร์–อาทิตย์) แยกตาม activity เทียบสัปดาห์ก่อน + ค่าเฉลี่ย 4 สัปดาห์ -->
-        <div class="text-sm text-slate-500 leading-relaxed mb-4 max-w-[900px]">
-          กิจกรรมของ Sale แต่ละคนในสัปดาห์ (จันทร์–อาทิตย์) รวมงานขายตรงและงานประมูล
-          เทียบกับสัปดาห์ก่อน และค่าเฉลี่ย 4 สัปดาห์ก่อนหน้า
+        <!-- โหมดดูอย่างเดียวจากลิงก์ LINE (ยืนยันจากผู้ใช้ 2026-12-05): เห็นเฉพาะสัปดาห์ที่ส่ง / ลิงก์ใช้ได้ 7 วัน / ดูสัปดาห์อื่นต้องเข้าระบบ -->
+        <div v-if="publicMode && publicView" class="mb-4 rounded-xl bg-teal-50 ring-1 ring-teal-200 px-4 py-3 flex items-center gap-x-3 gap-y-2 flex-wrap text-base text-teal-900">
+          <span class="font-bold">ดูอย่างเดียว</span>
+          <span>สำหรับ {{ personTitle(publicView.recipient) }}</span>
+          <span>ลิงก์ใช้ได้ถึง {{ thaiDate(publicView.expires_at) }}</span>
+          <a :href="publicLoginUrl" class="ml-auto px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold no-underline hover:bg-teal-800">เข้าระบบเพื่อดูสัปดาห์อื่น</a>
+        </div>
+        <!-- ลิงก์หมดอายุ / admin ปิดการดูโดยไม่ต้อง login / ไม่พบ -->
+        <div v-if="publicMode && publicError" class="max-w-[640px] mx-auto bg-white rounded-2xl shadow-sm ring-1 ring-slate-200 p-6 text-center space-y-4">
+          <div class="text-lg font-bold text-slate-700">{{ publicError }}</div>
+          <p class="text-base text-slate-500">เข้าระบบเพื่อดูรายงานกิจกรรมรายสัปดาห์</p>
+          <a :href="publicLoginUrl" class="block w-full py-3.5 rounded-xl bg-teal-700 text-white text-lg font-semibold no-underline hover:bg-teal-800">เข้าระบบ</a>
         </div>
 
-        <!-- เลือกสัปดาห์ -->
-        <div class="flex items-center gap-2 flex-wrap mb-2">
-          <button type="button" @click="shiftWeek(-7)" aria-label="สัปดาห์ก่อนหน้า" class="px-3 py-2 rounded-lg text-base font-bold bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 border-0 cursor-pointer">◀</button>
+        <template v-if="!publicError">
+        <!-- รายงานกิจกรรมรายสัปดาห์ (Weekly Sales Activity Report — ยืนยันจากผู้ใช้ 2026-12-01)
+             ดูว่า Sale แต่ละคนทำอะไรบ้างในสัปดาห์ (จันทร์–อาทิตย์) แยกตาม activity เทียบสัปดาห์ก่อน + ค่าเฉลี่ย 4 สัปดาห์ -->
+        <div class="hidden md:block text-sm text-slate-500 leading-relaxed mb-4 max-w-[900px]">
+          {{ pageDescription }}
+        </div>
+
+        <!-- มือถือ: เลือกสัปดาห์แบบกระชับ (ยืนยันจากผู้ใช้ 2026-12-05 — mockup รอบ 2)
+             รอบ 6 (ผู้ใช้เลือกแบบ ค. 2026-12-05): ชั้น 1 อยู่ในกล่องขาว + แถบเลือกสี่เหลี่ยม ไม่ให้กลืนกับแท็บหัวข้อชั้น 2 ที่เป็นปุ่มกลม
+             รอบ 8 (2026-12-05): ลำดับ ปุ่มลัดสัปดาห์ → ‹ วันที่ › → กล่องผ่านไปกี่วัน → ส่ง LINE (แบบ Apple Health / Google Analytics) -->
+        <div class="md:hidden mb-3 space-y-2 bg-white rounded-2xl ring-1 ring-slate-200 p-2.5">
+          <div v-if="!publicMode" class="flex rounded-xl bg-slate-200 p-1">
+            <button type="button" @click="loadWeek('')" class="flex-1 py-2 rounded-lg text-base font-semibold border-0 cursor-pointer"
+              :class="isLastCompleted ? 'bg-white text-teal-700 ring-1 ring-slate-300' : 'bg-transparent text-slate-600'">สัปดาห์ที่แล้ว</button>
+            <button type="button" @click="loadWeek(report.today)" class="flex-1 py-2 rounded-lg text-base font-semibold border-0 cursor-pointer"
+              :class="report.is_current ? 'bg-white text-teal-700 ring-1 ring-slate-300' : 'bg-transparent text-slate-600'">สัปดาห์นี้</button>
+          </div>
+          <div class="flex items-center gap-2">
+            <button v-if="!publicMode" type="button" @click="shiftWeek(-7)" aria-label="สัปดาห์ก่อนหน้า" class="w-10 h-10 shrink-0 rounded-lg bg-white ring-1 ring-slate-200 text-slate-600 border-0 cursor-pointer flex items-center justify-center">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div class="flex-1 min-w-0 h-10 flex items-center justify-center rounded-lg bg-white ring-1 ring-slate-200 text-base font-bold text-slate-800 text-center px-2">{{ weekLabelShort(report.week) }}</div>
+            <button v-if="!publicMode" type="button" @click="shiftWeek(7)" :disabled="!report.can_next" aria-label="สัปดาห์ถัดไป" class="w-10 h-10 shrink-0 rounded-lg bg-white ring-1 ring-slate-200 text-slate-600 border-0 cursor-pointer flex items-center justify-center disabled:text-slate-300 disabled:cursor-default">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <!-- สัปดาห์นี้ยังไม่จบ: บอกว่าผ่านไปกี่วันจาก 7 (สัปดาห์ = จันทร์–อาทิตย์ 7 วัน ตาม ISO 8601) -->
+          <div v-if="report.is_current" class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <b>ผ่านไป {{ weekDaysPassed }} จาก 7 วัน</b><template v-if="dataUntilText"> · ข้อมูลถึง {{ dataUntilText }}</template>
+            <div class="text-xs text-amber-800">สัปดาห์ก่อนนับถึงวันและเวลาเดียวกัน</div>
+            <div class="grid grid-cols-7 gap-0.5 mt-1.5">
+              <div v-for="(d, i) in weekDayShort" :key="d" class="text-center">
+                <div class="h-1.5 rounded-sm" :class="i < weekDaysPassed ? 'bg-amber-600' : 'bg-amber-200'"></div>
+                <div class="text-[11px] text-amber-800 mt-0.5">{{ d }}</div>
+              </div>
+            </div>
+          </div>
+          <div v-if="canSendLine" class="flex justify-end">
+            <button type="button" @click="openSend"
+              class="shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold bg-white ring-1 ring-teal-700 text-teal-700 border-0 cursor-pointer whitespace-nowrap">ส่งทาง LINE</button>
+          </div>
+        </div>
+
+        <!-- เลือกสัปดาห์ — จอกว้าง (โหมดดูอย่างเดียว: แสดงแค่ชื่อสัปดาห์ เปลี่ยนไม่ได้) -->
+        <div class="hidden md:flex items-center gap-2 flex-wrap mb-2">
+          <button v-if="!publicMode" type="button" @click="shiftWeek(-7)" aria-label="สัปดาห์ก่อนหน้า" class="w-10 h-10 rounded-lg bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 border-0 cursor-pointer flex items-center justify-center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
           <div class="px-4 py-2 rounded-lg bg-white ring-1 ring-slate-200 text-base font-bold text-slate-800 min-w-[250px] text-center">{{ weekLabel(report.week) }}</div>
-          <button type="button" @click="shiftWeek(7)" :disabled="!report.can_next" aria-label="สัปดาห์ถัดไป" class="px-3 py-2 rounded-lg text-base font-bold bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 border-0 cursor-pointer disabled:opacity-40 disabled:cursor-default">▶</button>
-          <button type="button" @click="loadWeek('')" class="px-4 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer"
+          <button v-if="!publicMode" type="button" @click="shiftWeek(7)" :disabled="!report.can_next" aria-label="สัปดาห์ถัดไป" class="w-10 h-10 rounded-lg bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 border-0 cursor-pointer flex items-center justify-center disabled:text-slate-300 disabled:hover:bg-white disabled:cursor-default"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
+          <button v-if="!publicMode" type="button" @click="loadWeek('')" class="px-4 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer"
             :class="isLastCompleted ? 'bg-teal-700 text-white' : 'bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50'">สัปดาห์ที่แล้ว</button>
-          <button type="button" @click="loadWeek(report.today)" class="px-4 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer"
+          <button v-if="!publicMode" type="button" @click="loadWeek(report.today)" class="px-4 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer"
             :class="report.is_current ? 'bg-teal-700 text-white' : 'bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50'">สัปดาห์นี้</button>
           <button type="button" @click="helpOpen = true" class="ml-auto bg-transparent border-0 cursor-pointer text-sm text-slate-500 hover:text-teal-700 whitespace-nowrap">ⓘ แต่ละค่าคิดมาจากไหน?</button>
+          <!-- ส่งลิงก์รายงานสัปดาห์ที่เลือกให้หัวหน้า + ผู้บริหารทาง LINE (admin กดเอง ยังไม่ตั้งเวลา — 2026-12-05) -->
+          <button v-if="canSendLine" type="button" @click="openSend"
+            class="px-4 py-2 rounded-lg text-sm font-semibold bg-teal-700 text-white hover:bg-teal-800 border-0 cursor-pointer whitespace-nowrap">ส่งรายงานสัปดาห์นี้ทาง LINE</button>
         </div>
-        <div class="text-sm text-slate-500 mb-4">
+        <div class="hidden md:block text-sm text-slate-500 mb-4">
           เทียบกับสัปดาห์ก่อน: {{ weekLabel(report.prev_week) }}
-          <span v-if="report.is_current" class="ml-1 text-xs font-bold rounded-full px-2.5 py-1 bg-amber-100 text-amber-800">ยังไม่ครบสัปดาห์ — สัปดาห์ก่อนนับถึงเวลาเดียวกัน</span>
+          <span v-if="report.is_current" class="ml-1 text-xs font-bold rounded-full px-2.5 py-1 bg-amber-100 text-amber-800">ผ่านไป {{ weekDaysPassed }} จาก 7 วัน<template v-if="dataUntilText"> · ข้อมูลถึง {{ dataUntilText }}</template> — สัปดาห์ก่อนนับถึงวันและเวลาเดียวกัน</span>
         </div>
 
         <div v-if="loading" class="py-16 flex justify-center"><div class="spinner w-10 h-10"></div></div>
 
         <template v-else>
+          <!-- มือถือ: แท็บหัวข้อ ดูทีละหัวข้อ (ยืนยันจากผู้ใช้ 2026-12-05 แบบ ก.) — จอกว้างแสดงครบทุกกล่องเหมือนเดิม -->
+          <div class="md:hidden flex gap-2 overflow-x-auto pb-3 -mx-4 px-4 [scrollbar-width:none]">
+            <button v-for="t in mobileTabs" :key="t.key" type="button" @click="selectMobileTab(t.key, $event)"
+              class="shrink-0 px-4 py-2 rounded-full text-base font-semibold border-0 cursor-pointer whitespace-nowrap"
+              :class="activeMobileTab === t.key ? 'bg-teal-700 text-white' : 'bg-white ring-1 ring-slate-200 text-slate-600'">{{ t.label }}</button>
+          </div>
+
           <!-- 1 กล่อง = 1 activity (เพิ่ม activity ใหม่ที่ api/weekly_report.php แล้วขึ้นต่อท้ายเอง) -->
-          <section v-for="(act, ai) in report.activities" :key="act.key" class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden">
+          <section v-for="(act, ai) in report.activities" :key="act.key" class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden"
+            :class="activeMobileTab === act.key ? '' : 'hidden md:block'">
             <div class="px-4 md:px-5 py-3 border-b border-slate-100 flex items-baseline gap-x-3 gap-y-1 flex-wrap">
               <h2 class="text-lg font-bold text-slate-800">{{ ai + 1 }}. {{ act.label }}</h2>
               <!-- ⓘ กดดูวิธีนับของ activity นี้ (ไม่แสดงตลอด — ยาว รก, ยืนยันจากผู้ใช้ 2026-12-01) -->
               <button v-if="act.rule" type="button" @click="ruleOpen[act.key] = !ruleOpen[act.key]" :aria-label="'วิธีนับ ' + act.label" title="วิธีนับ"
                 class="bg-transparent border-0 p-0 cursor-pointer text-lg leading-none" :class="ruleOpen[act.key] ? 'text-teal-700' : 'text-slate-400 hover:text-teal-700'">ⓘ</button>
+              <!-- ⇅ สลับการเรียงของหัวข้อนี้: ค่าตั้งต้น = ชื่อ Sales ก–ฮ / กดแล้ว = จำนวนมาก → น้อย (ยืนยันจากผู้ใช้ 2026-12-05) -->
+              <button type="button" @click="toggleSort(act.key)" :aria-label="'สลับการเรียง ' + act.label"
+                class="ml-auto self-center shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold border-0 cursor-pointer whitespace-nowrap"
+                :class="sortByCount[act.key] ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-600' : 'bg-white text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50'">⇅ {{ sortByCount[act.key] ? 'มาก → น้อย' : 'ชื่อ ก–ฮ' }}</button>
               <span class="text-sm text-slate-600">ทั้งทีม <b class="text-slate-900">{{ totalOf(act).count }}</b> รายการ · {{ moneyText(totalOf(act).value) }}</span>
               <span class="text-sm text-slate-500">สัปดาห์ก่อน {{ totalOf(act).prev_count }} · เฉลี่ย 4 สัปดาห์ {{ totalOf(act).avg4_count }}</span>
               <span class="text-xs font-bold rounded-full px-2.5 py-1" :class="diffClass(act, totalOf(act), true)">{{ diffText(totalOf(act)) }}</span>
@@ -68,12 +136,32 @@
             </div>
 
             <!-- หัวตาราง (จอกว้าง) -->
-            <div class="hidden md:grid grid-cols-[190px_112px_84px_70px_92px_minmax(0,1fr)] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
+            <div class="hidden md:grid grid-cols-[214px_112px_84px_70px_92px_minmax(0,1fr)] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
               <span>Sale</span><span class="text-right">สัปดาห์นี้</span><span class="text-right">สัปดาห์ก่อน</span><span class="text-right">ต่าง</span><span class="text-right">เฉลี่ย 4 สัปดาห์</span><span>3 อันดับมูลค่าสูงสุด</span>
             </div>
 
-            <div v-for="p in report.people" :key="p.user_id" class="grid grid-cols-2 md:grid-cols-[190px_112px_84px_70px_92px_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 md:px-5 py-3 border-b border-slate-100 last:border-b-0 items-start">
-              <div class="col-span-2 md:col-span-1 flex items-center gap-2 min-w-0">
+            <div v-for="(p, pi) in sortedPeople[act.key]" :key="p.user_id" class="grid grid-cols-1 md:grid-cols-[214px_112px_84px_70px_92px_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 md:px-5 py-3 border-b border-slate-100 last:border-b-0 items-start">
+              <!-- มือถือ: 1 แถวต่อคน = อันดับ + ชื่อ + ตัวเลขใหญ่ + ป้ายส่วนต่าง / บรรทัดรอง ก่อน · เฉลี่ย · มูลค่า (2026-12-05) -->
+              <div class="md:hidden w-full flex items-center gap-2.5">
+                <span class="shrink-0 w-5 text-right text-sm font-semibold text-slate-400">{{ rankText(act.key, p, pi) }}</span>
+                <div class="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 overflow-hidden" :style="{ background: p.avatar_color || '#64748b' }">
+                  <img v-if="p.photo_url" :src="p.photo_url" alt="" class="w-full h-full object-cover">
+                  <template v-else>{{ avatarInitials(p.full_name) }}</template>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-base font-semibold text-slate-800 truncate">{{ p.full_name }}</div>
+                  <div class="text-sm text-slate-500 leading-snug">
+                    ก่อน {{ cellOf(p, act).prev_count }} · เฉลี่ย {{ cellOf(p, act).avg4_count }}<template v-if="cellOf(p, act).count"> · {{ moneyShort(cellOf(p, act).value) }}</template>
+                  </div>
+                  <div v-if="belowUsual(act, cellOf(p, act))" class="text-sm font-semibold text-amber-700">ต่ำกว่าปกติ</div>
+                  <div v-if="p.role !== 'sale' || !p.is_active" class="text-xs text-slate-500">{{ !p.is_active ? 'ปิดการใช้งานแล้ว' : roleLabel(p.role) }}</div>
+                </div>
+                <span class="text-2xl font-bold shrink-0 min-w-[1.5rem] text-right" :class="cellOf(p, act).count ? 'text-slate-900' : 'text-slate-300'">{{ cellOf(p, act).count }}</span>
+                <span class="shrink-0 text-xs font-bold rounded-full px-2.5 py-1 whitespace-nowrap" :class="diffClass(act, cellOf(p, act), true)">{{ diffText(cellOf(p, act)) }}</span>
+              </div>
+
+              <div class="hidden md:flex items-center gap-2 min-w-0">
+                <span class="shrink-0 w-5 text-right text-sm font-semibold text-slate-400">{{ rankText(act.key, p, pi) }}</span>
                 <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 overflow-hidden" :style="{ background: p.avatar_color || '#64748b' }">
                   <img v-if="p.photo_url" :src="p.photo_url" alt="" class="w-full h-full object-cover">
                   <template v-else>{{ avatarInitials(p.full_name) }}</template>
@@ -84,31 +172,28 @@
                 </div>
               </div>
 
-              <div class="md:text-right">
-                <span class="md:hidden text-xs text-slate-500">สัปดาห์นี้ </span>
+              <!-- จอกว้าง: คอลัมน์ตัวเลข (มือถือใช้แถวกระชับด้านบนแทน) -->
+              <div class="hidden md:block text-right">
                 <span class="text-2xl font-bold" :class="cellOf(p, act).count ? 'text-slate-900' : 'text-slate-300'">{{ cellOf(p, act).count }}</span>
                 <div v-if="cellOf(p, act).count" class="text-xs text-slate-500">{{ moneyText(cellOf(p, act).value) }}</div>
               </div>
-              <div class="md:text-right text-base text-slate-600">
-                <span class="md:hidden text-xs text-slate-500">สัปดาห์ก่อน </span>{{ cellOf(p, act).prev_count }}
-              </div>
-              <div class="md:text-right text-base font-bold" :class="diffClass(act, cellOf(p, act), false)">
-                <span class="md:hidden text-xs font-normal text-slate-500">ต่าง </span>{{ diffText(cellOf(p, act)) }}
-              </div>
-              <div class="md:text-right text-base text-slate-600">
-                <span class="md:hidden text-xs text-slate-500">เฉลี่ย 4 สัปดาห์ </span>{{ cellOf(p, act).avg4_count }}
+              <div class="hidden md:block text-right text-base text-slate-600">{{ cellOf(p, act).prev_count }}</div>
+              <div class="hidden md:block text-right text-base font-bold" :class="diffClass(act, cellOf(p, act), false)">{{ diffText(cellOf(p, act)) }}</div>
+              <div class="hidden md:block text-right text-base text-slate-600">
+                {{ cellOf(p, act).avg4_count }}
                 <div v-if="belowUsual(act, cellOf(p, act))" class="text-xs font-semibold text-amber-700">ต่ำกว่าปกติ</div>
               </div>
 
-              <!-- รายการ: 3 อันดับแรกตามมูลค่า / กดดูทั้งหมดได้ (จุดประสงค์คือรู้ว่ามีงานอะไรบ้าง) -->
-              <div class="col-span-2 md:col-span-1 min-w-0">
+              <!-- รายการ: 3 อันดับแรกตามมูลค่า / กดดูทั้งหมดได้ (จุดประสงค์คือรู้ว่ามีงานอะไรบ้าง) — มือถือแสดงเลยไม่ต้องแตะ (ผู้ใช้ขอ 2026-12-05) -->
+              <div class="min-w-0 pl-[4.25rem] md:pl-0" :class="cellOf(p, act).items.length ? '' : 'hidden md:block'">
                 <div v-if="!cellOf(p, act).items.length" class="text-sm text-slate-400">ไม่มีรายการในสัปดาห์นี้</div>
                 <div v-for="(it, i) in shownItems(p, act)" :key="it.project_code + i" class="flex items-start gap-2 py-1">
                   <span class="shrink-0 text-xs font-bold rounded-full px-2 py-0.5 mt-0.5" :class="it.source_type === 'ebidding' ? 'bg-violet-100 text-violet-800' : 'bg-teal-100 text-teal-800'">{{ it.source_type === 'ebidding' ? 'งานประมูล' : 'ขายตรง' }}</span>
                   <div class="min-w-0 flex-1">
                     <div class="text-sm text-slate-800 leading-snug [overflow-wrap:anywhere]">{{ it.client_name || it.title }}</div>
                     <div class="text-xs text-slate-500 leading-snug [overflow-wrap:anywhere]">
-                      <a :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
+                      <a v-if="!publicMode" :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
+                      <span v-else class="font-mono text-purple-700">{{ it.project_code }}</span>
                       · {{ shortDateThai(it.event_at) }}<template v-if="it.client_name && it.title"> · {{ shortTitle(it.title) }}</template>
                       <span v-if="it.is_import" class="ml-1 rounded px-1.5 py-0.5 bg-slate-100 text-slate-600 font-semibold">ข้อมูลย้อนหลัง</span>
                     </div>
@@ -123,60 +208,102 @@
           </section>
 
           <!-- ข้อ 4 การดูแลดีลหลังสร้าง (Pipeline hygiene — ยืนยันจากผู้ใช้ 2026-12-02): Sale สร้างดีลแล้วหายไป หรือกลับมาอัปเดตสม่ำเสมอ -->
-          <section class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden">
+          <section class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden" :class="activeMobileTab === 'hygiene' ? '' : 'hidden md:block'">
             <div class="px-4 md:px-5 py-3 border-b border-slate-100 flex items-baseline gap-x-3 gap-y-1 flex-wrap">
               <h2 class="text-lg font-bold text-slate-800">{{ report.activities.length + 1 }}. การดูแลดีลหลังสร้าง</h2>
               <button type="button" @click="ruleOpen.hygiene = !ruleOpen.hygiene" aria-label="วิธีนับ การดูแลดีลหลังสร้าง" title="วิธีนับ"
                 class="bg-transparent border-0 p-0 cursor-pointer text-lg leading-none" :class="ruleOpen.hygiene ? 'text-teal-700' : 'text-slate-400 hover:text-teal-700'">ⓘ</button>
+              <!-- ⇅ สลับการเรียงของหัวข้อนี้: ค่าตั้งต้น = ชื่อ Sales ก–ฮ / กดแล้ว = จำนวนมาก → น้อย (ยืนยันจากผู้ใช้ 2026-12-05) -->
+              <button type="button" @click="toggleSort('hygiene')" :aria-label="'สลับการเรียง ' + 'การดูแลดีลหลังสร้าง'"
+                class="ml-auto self-center shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold border-0 cursor-pointer whitespace-nowrap"
+                :class="sortByCount['hygiene'] ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-600' : 'bg-white text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50'">⇅ {{ sortByCount['hygiene'] ? 'มาก → น้อย' : 'ชื่อ ก–ฮ' }}</button>
               <span class="text-sm text-slate-600">ทั้งทีม อัปเดต <b class="text-slate-900">{{ hygieneTotal.updates }}</b> ครั้ง · เลื่อนสถานะ {{ hygieneTotal.moves }} ครั้ง</span>
               <span class="text-sm text-slate-500">สัปดาห์ก่อน อัปเดต {{ hygieneTotal.prev_updates }} ครั้ง</span>
               <span class="text-xs font-bold rounded-full px-2.5 py-1" :class="deltaClass(hygieneTotal.updates - hygieneTotal.prev_updates, true)">{{ deltaText(hygieneTotal.updates - hygieneTotal.prev_updates) }}</span>
               <div v-if="ruleOpen.hygiene" class="w-full text-sm text-slate-500 leading-relaxed">
                 <div v-for="h in hygieneRules" :key="h[0]"><b class="text-slate-700">{{ h[0] }}</b> = {{ h[1] }}</div>
+                <!-- ข้อจำกัดข้อมูลช่วงก่อนเริ่มจดการแก้ดีล — ย้ายจากใต้หัวกล่องมาไว้ใน ⓘ (ผู้ใช้ขอ 2026-12-05: แสดงตลอดดูรก) -->
+                <div v-if="hygieneSinceNote" class="mt-1 text-amber-800">{{ hygieneSinceNote }}</div>
               </div>
-              <div v-if="hygieneSinceNote" class="w-full text-xs text-slate-500">{{ hygieneSinceNote }}</div>
             </div>
 
-            <div class="hidden md:grid grid-cols-[170px_70px_minmax(150px,1.2fr)_minmax(110px,1fr)_minmax(110px,1fr)_96px_110px] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
+            <div class="hidden md:grid grid-cols-[194px_70px_minmax(150px,1.2fr)_minmax(110px,1fr)_minmax(110px,1fr)_96px_110px] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
               <span>Sale</span><span class="text-right">ดีลที่เปิดอยู่</span><span>ดีลที่อัปเดตในสัปดาห์</span><span>อัปเดต (ครั้ง)</span><span>เลื่อนสถานะ (ครั้ง)</span>
               <span class="text-right">ไม่อัปเดตเกิน {{ report.hygiene.stale_days }} วัน</span><span class="text-right">สร้างแล้วไม่เคยอัปเดต</span>
             </div>
 
-            <div v-for="p in report.people" :key="'h' + p.user_id" class="border-b border-slate-100 last:border-b-0">
-              <div class="grid grid-cols-2 md:grid-cols-[170px_70px_minmax(150px,1.2fr)_minmax(110px,1fr)_minmax(110px,1fr)_96px_110px] gap-x-3 gap-y-2 px-4 md:px-5 py-3 items-center">
-                <div class="col-span-2 md:col-span-1 text-base font-semibold text-slate-800 truncate">{{ p.full_name }}</div>
-                <div class="md:text-right text-lg font-bold" :class="p.hygiene.open_count ? 'text-slate-900' : 'text-slate-300'">
-                  <span class="md:hidden text-xs font-normal text-slate-500">ดีลที่เปิดอยู่ </span>{{ p.hygiene.open_count }}
+            <div v-for="(p, pi) in sortedPeople.hygiene" :key="'h' + p.user_id" class="border-b border-slate-100 last:border-b-0">
+              <!-- มือถือ แบบ ก. แถบดีลที่ดูแล (ผู้ใช้เลือก 2026-12-05):
+                   หัว = อันดับ + ชื่อ + จำนวนครั้งอัปเดต + ป้ายส่วนต่าง / รอง = กี่ดีล · เลื่อนสถานะ
+                   แถบ = ดีลที่เปิดอยู่ได้ดูแลกี่ดีลจากทั้งหมด (ฐานเดียวกับ %) / ปุ่มดีลค้าง กดดูรายการ -->
+              <div class="md:hidden px-4 py-3">
+                <div class="flex items-center gap-2">
+                  <span class="shrink-0 w-5 text-right text-sm font-semibold text-slate-400">{{ rankText('hygiene', p, pi) }}</span>
+                  <div class="min-w-0 flex-1 text-base font-semibold text-slate-800 truncate">{{ p.full_name }}</div>
+                  <!-- แบบ ข. (ผู้ใช้เลือก 2026-12-05): ป้าย "อัปเดต (ครั้ง)" ใต้ตัวเลข — ชื่อยาวได้เต็มกว่าวางคำนำหน้า -->
+                  <span class="shrink-0 flex flex-col items-end leading-none">
+                    <span class="text-2xl font-bold" :class="p.hygiene.updates ? 'text-slate-900' : 'text-slate-300'">{{ p.hygiene.updates }}</span>
+                    <span class="text-xs text-slate-500 mt-0.5 whitespace-nowrap">อัปเดต (ครั้ง)</span>
+                  </span>
+                  <span class="shrink-0 text-xs font-bold rounded-full px-2.5 py-1 whitespace-nowrap" :class="deltaClass(p.hygiene.updates - p.hygiene.prev_updates, true)">{{ deltaText(p.hygiene.updates - p.hygiene.prev_updates) }}</span>
                 </div>
+                <div class="pl-7 space-y-1">
+                  <div class="text-sm text-slate-500 leading-snug">อัปเดตใน {{ p.hygiene.deals }} ดีล · เลื่อนสถานะ {{ p.hygiene.moves }} ครั้ง</div>
+                  <template v-if="showCoverage && p.hygiene.open_count">
+                    <div class="flex items-baseline justify-between gap-2 text-sm text-slate-600 pt-1">
+                      <span>ดูแลดีลที่เปิดอยู่</span>
+                      <span class="whitespace-nowrap"><b class="text-slate-900">{{ p.hygiene.touched_open }}</b> / {{ p.hygiene.open_count }} ดีล
+                        <b class="ml-1" :class="coverageText(p.hygiene)">{{ coveragePct(p.hygiene) }}%</b></span>
+                    </div>
+                    <div class="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div class="h-full" :class="coverageBar(p.hygiene)" :style="{ width: coveragePct(p.hygiene) + '%' }"></div>
+                    </div>
+                  </template>
+                  <div v-else class="text-sm text-slate-500">ดีลที่เปิดอยู่ {{ p.hygiene.open_count }} ดีล</div>
+                  <div v-if="p.hygiene.stale_count || p.hygiene.never_count" class="flex flex-wrap gap-2 pt-1">
+                    <button v-if="p.hygiene.stale_count" type="button" @click="toggleHygieneList(p, 'stale')"
+                      class="px-3 py-1.5 rounded-full text-sm font-semibold border-0 cursor-pointer"
+                      :class="[p.hygiene.stale_count >= 5 ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200', hygieneList.user === p.user_id && hygieneList.kind === 'stale' ? '!ring-2' : '']">
+                      ค้างเกิน {{ report.hygiene.stale_days }} วัน {{ p.hygiene.stale_count }} ดีล</button>
+                    <button v-if="p.hygiene.never_count" type="button" @click="toggleHygieneList(p, 'never')"
+                      class="px-3 py-1.5 rounded-full text-sm font-semibold border-0 cursor-pointer"
+                      :class="[p.hygiene.never_count >= 5 ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200' : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200', hygieneList.user === p.user_id && hygieneList.kind === 'never' ? '!ring-2' : '']">
+                      ไม่เคยอัปเดต {{ p.hygiene.never_count }} ดีล</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hidden md:grid grid-cols-[194px_70px_minmax(150px,1.2fr)_minmax(110px,1fr)_minmax(110px,1fr)_96px_110px] gap-x-3 gap-y-2 px-5 py-3 items-center">
+                <div class="text-base font-semibold text-slate-800 truncate"><span class="inline-block w-5 mr-1 text-right text-sm text-slate-400">{{ rankText('hygiene', p, pi) }}</span>{{ p.full_name }}</div>
+                <div class="text-right text-lg font-bold" :class="p.hygiene.open_count ? 'text-slate-900' : 'text-slate-300'">{{ p.hygiene.open_count }}</div>
                 <div>
                   <div class="flex justify-between gap-2 text-sm">
                     <span><b class="text-slate-900">{{ p.hygiene.deals }}</b> ดีล <span class="text-slate-500">ก่อน {{ p.hygiene.prev_deals }}</span></span>
-                    <span v-if="showCoverage && p.hygiene.open_count" class="font-bold" :class="coverageText(p.hygiene)">{{ coveragePct(p.hygiene) }}%</span>
+                    <span v-if="showCoverage && p.hygiene.open_count" class="whitespace-nowrap" :title="'ดีลที่เปิดอยู่ได้อัปเดต ' + p.hygiene.touched_open + ' จาก ' + p.hygiene.open_count + ' ดีล'">
+                      <span class="text-slate-500">ดีลเปิด {{ p.hygiene.touched_open }}/{{ p.hygiene.open_count }}</span>
+                      <b :class="coverageText(p.hygiene)">{{ coveragePct(p.hygiene) }}%</b>
+                    </span>
                   </div>
                   <div v-if="showCoverage && p.hygiene.open_count" class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden" :title="'อัปเดตแล้ว ' + p.hygiene.touched_open + ' จาก ' + p.hygiene.open_count + ' ดีลที่เปิดอยู่'">
                     <div class="h-full" :class="coverageBar(p.hygiene)" :style="{ width: coveragePct(p.hygiene) + '%' }"></div>
                   </div>
                 </div>
                 <div class="text-sm">
-                  <span class="md:hidden text-xs text-slate-500">อัปเดต </span>
                   <b class="text-lg" :class="p.hygiene.updates ? 'text-slate-900' : 'text-slate-300'">{{ p.hygiene.updates }}</b>
                   <span class="text-slate-500"> ก่อน {{ p.hygiene.prev_updates }}</span>
                   <span class="font-bold ml-1" :class="deltaClass(p.hygiene.updates - p.hygiene.prev_updates, false)">{{ deltaText(p.hygiene.updates - p.hygiene.prev_updates) }}</span>
                 </div>
                 <div class="text-sm">
-                  <span class="md:hidden text-xs text-slate-500">เลื่อนสถานะ </span>
                   <b class="text-lg" :class="p.hygiene.moves ? 'text-slate-900' : 'text-slate-300'">{{ p.hygiene.moves }}</b>
                   <span class="text-slate-500"> ก่อน {{ p.hygiene.prev_moves }}</span>
                   <span class="font-bold ml-1" :class="deltaClass(p.hygiene.moves - p.hygiene.prev_moves, false)">{{ deltaText(p.hygiene.moves - p.hygiene.prev_moves) }}</span>
                 </div>
-                <div class="md:text-right">
-                  <span class="md:hidden text-xs text-slate-500">ไม่อัปเดตเกิน {{ report.hygiene.stale_days }} วัน </span>
+                <div class="text-right">
                   <button v-if="p.hygiene.stale_count" type="button" @click="toggleHygieneList(p, 'stale')" class="bg-transparent border-0 p-0 cursor-pointer text-lg font-bold underline underline-offset-2"
                     :class="p.hygiene.stale_count >= 5 ? 'text-rose-700' : 'text-amber-700'">{{ p.hygiene.stale_count }}</button>
                   <span v-else class="text-lg font-bold text-slate-300">0</span>
                 </div>
-                <div class="md:text-right">
-                  <span class="md:hidden text-xs text-slate-500">สร้างแล้วไม่เคยอัปเดต </span>
+                <div class="text-right">
                   <button v-if="p.hygiene.never_count" type="button" @click="toggleHygieneList(p, 'never')" class="bg-transparent border-0 p-0 cursor-pointer text-lg font-bold underline underline-offset-2"
                     :class="p.hygiene.never_count >= 5 ? 'text-rose-700' : 'text-amber-700'">{{ p.hygiene.never_count }}</button>
                   <span v-else class="text-lg font-bold text-slate-300">0</span>
@@ -191,7 +318,8 @@
                     <div class="min-w-0 flex-1">
                       <div class="text-sm text-slate-800 leading-snug [overflow-wrap:anywhere]">{{ it.client_name || it.title }} <span class="text-slate-500">· {{ it.stage }}</span></div>
                       <div class="text-xs text-slate-500">
-                        <a :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
+                        <a v-if="!publicMode" :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
+                        <span v-else class="font-mono text-purple-700">{{ it.project_code }}</span>
                         · สร้าง {{ shortDateThai(it.created_at) }}<template v-if="it.last_update"> · อัปเดตล่าสุด {{ shortDateThai(it.last_update) }}</template>
                       </div>
                     </div>
@@ -203,11 +331,15 @@
           </section>
 
           <!-- ข้อ 5 Weighted pipeline เทียบสัปดาห์ก่อน (ยืนยันจากผู้ใช้ 2026-12-02) — จากยอดรายวัน pipeline_daily_snapshots -->
-          <section class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden">
+          <section class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden" :class="activeMobileTab === 'weighted' ? '' : 'hidden md:block'">
             <div class="px-4 md:px-5 py-3 border-b border-slate-100 flex items-baseline gap-x-3 gap-y-1 flex-wrap">
               <h2 class="text-lg font-bold text-slate-800">{{ report.activities.length + 2 }}. Weighted pipeline</h2>
               <button type="button" @click="ruleOpen.weighted = !ruleOpen.weighted" aria-label="วิธีคิด Weighted pipeline" title="วิธีคิด"
                 class="bg-transparent border-0 p-0 cursor-pointer text-lg leading-none" :class="ruleOpen.weighted ? 'text-teal-700' : 'text-slate-400 hover:text-teal-700'">ⓘ</button>
+              <!-- ⇅ สลับการเรียงของหัวข้อนี้: ค่าตั้งต้น = ชื่อ Sales ก–ฮ / กดแล้ว = จำนวนมาก → น้อย (ยืนยันจากผู้ใช้ 2026-12-05) -->
+              <button type="button" @click="toggleSort('weighted')" :aria-label="'สลับการเรียง ' + 'Weighted pipeline'"
+                class="ml-auto self-center shrink-0 px-3 py-1.5 rounded-full text-sm font-semibold border-0 cursor-pointer whitespace-nowrap"
+                :class="sortByCount['weighted'] ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-600' : 'bg-white text-slate-600 ring-1 ring-slate-300 hover:bg-slate-50'">⇅ {{ sortByCount['weighted'] ? 'มาก → น้อย' : 'ชื่อ ก–ฮ' }}</button>
               <span class="text-sm text-slate-600">{{ weightedHeadText }}</span>
               <div v-if="ruleOpen.weighted" class="w-full text-sm text-slate-500 leading-relaxed">
                 <div v-for="h in weightedRules" :key="h[0]"><b class="text-slate-700">{{ h[0] }}</b> = {{ h[1] }}</div>
@@ -215,39 +347,133 @@
               <div v-if="weightedNote" class="w-full text-xs text-slate-500">{{ weightedNote }}</div>
             </div>
 
-            <div class="hidden md:grid grid-cols-[170px_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
+            <div class="hidden md:grid grid-cols-[194px_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 px-5 py-2 text-xs font-semibold text-slate-500 border-b border-slate-100">
               <span>Sale</span><span class="text-right">ดีลในมือ</span><span class="text-right">{{ report.is_current ? 'ตอนนี้' : 'สิ้นสัปดาห์นี้' }}</span><span class="text-right">สิ้นสัปดาห์ก่อน</span>
               <span class="text-right">ต่าง</span><span class="text-right">ภายใน 3 เดือน</span><span class="text-right">ระยะยาว</span><span class="text-right">งานประมูล</span>
             </div>
 
-            <div v-for="p in report.people" :key="'w' + p.user_id" class="grid grid-cols-2 md:grid-cols-[170px_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 px-4 md:px-5 py-3 border-b border-slate-100 last:border-b-0 items-center">
-              <div class="col-span-2 md:col-span-1 min-w-0">
-                <div class="text-base font-semibold text-slate-800 truncate">{{ p.full_name }}</div>
+            <!-- มือถือ: ชื่อ + ยอดคาดการณ์ขายตรง (ตัวใหญ่ ย่อเป็นล้าน) / สัปดาห์ก่อน + ส่วนต่าง (เมื่อมีข้อมูล)
+                 กล่อง 3 ช่อง ภายใน 3 เดือน · ระยะยาว · ดีลในมือ + ป้ายงานประมูล (แยก) / ดีลนำเข้าที่ยังไม่ตรวจ
+                 (ผู้ใช้เลือกแบบ ก. 2026-12-05 — เดิมรวมบรรทัดเดียวคั่นจุด อ่านยาก) -->
+            <div v-for="(p, pi) in sortedPeople.weighted" :key="'wm' + p.user_id" class="md:hidden px-4 py-3 border-b border-slate-100 last:border-b-0">
+              <div class="flex items-baseline gap-2.5">
+                <span class="shrink-0 w-5 text-right text-sm font-semibold text-slate-400">{{ rankText('weighted', p, pi) }}</span>
+                <div class="min-w-0 flex-1 text-base font-semibold text-slate-800 truncate">{{ p.full_name }}</div>
+                <span v-if="p.weighted.now" class="text-xl font-bold text-slate-900 shrink-0 whitespace-nowrap">{{ moneyCompact(p.weighted.now.direct_weighted) }}</span>
+              </div>
+              <template v-if="p.weighted.now">
+                <div class="text-right text-xs text-slate-500">
+                  <template v-if="p.weighted.prev">
+                    สัปดาห์ก่อน {{ moneyCompact(p.weighted.prev.direct_weighted) }}
+                    <span class="font-bold" :class="deltaClass(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted, false)">{{ moneyCompactDelta(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted) }}</span>
+                  </template>
+                  <template v-else>ยอดคาดการณ์ขายตรง</template>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5 mt-2">
+                  <div class="rounded-lg bg-slate-50 px-2 py-1.5 min-w-0">
+                    <div class="text-xs text-slate-500">ภายใน 3 เดือน</div>
+                    <div class="text-sm font-semibold text-slate-700 whitespace-nowrap">{{ moneyCompact(p.weighted.now.direct_weighted_near) }}</div>
+                  </div>
+                  <div class="rounded-lg bg-slate-50 px-2 py-1.5 min-w-0">
+                    <div class="text-xs text-slate-500">ระยะยาว</div>
+                    <div class="text-sm font-semibold text-slate-700 whitespace-nowrap">{{ moneyCompact(p.weighted.now.direct_weighted_long) }}</div>
+                  </div>
+                  <div class="rounded-lg bg-slate-50 px-2 py-1.5 min-w-0">
+                    <div class="text-xs text-slate-500">ดีลในมือ</div>
+                    <div class="text-sm font-semibold text-slate-700 whitespace-nowrap">{{ p.weighted.now.direct_open_count }} ดีล</div>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-1.5 mt-2">
+                  <span class="px-2 py-0.5 rounded-full bg-slate-100 text-xs text-slate-600">งานประมูล (แยก) {{ moneyCompact(p.weighted.now.bid_weighted) }}</span>
+                  <span v-if="p.weighted.now.import_pending_count" class="px-2 py-0.5 rounded-full bg-slate-100 text-xs text-slate-600">ไม่รวมดีลนำเข้ายังไม่ตรวจ {{ p.weighted.now.import_pending_count }} ดีล</span>
+                </div>
+              </template>
+              <div v-else class="text-sm text-slate-400">ไม่มียอดของสัปดาห์นี้</div>
+            </div>
+
+            <div v-for="(p, pi) in sortedPeople.weighted" :key="'w' + p.user_id" class="hidden md:grid grid-cols-[194px_70px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 px-5 py-3 border-b border-slate-100 last:border-b-0 items-center">
+              <div class="min-w-0">
+                <div class="text-base font-semibold text-slate-800 truncate"><span class="inline-block w-5 mr-1 text-right text-sm text-slate-400">{{ rankText('weighted', p, pi) }}</span>{{ p.full_name }}</div>
                 <div v-if="p.weighted.now && p.weighted.now.import_pending_count" class="text-xs text-slate-500">ไม่รวมดีลนำเข้าที่ยังไม่ตรวจ {{ p.weighted.now.import_pending_count }} ดีล</div>
               </div>
               <template v-if="p.weighted.now">
-                <div class="md:text-right text-base text-slate-700"><span class="md:hidden text-xs text-slate-500">ดีลในมือ </span>{{ p.weighted.now.direct_open_count }}</div>
-                <div class="md:text-right text-lg font-bold text-slate-900"><span class="md:hidden text-xs font-normal text-slate-500">{{ report.is_current ? 'ตอนนี้' : 'สิ้นสัปดาห์นี้' }} </span>{{ formatNumber(Math.round(p.weighted.now.direct_weighted)) }}</div>
-                <div class="md:text-right text-base text-slate-600"><span class="md:hidden text-xs text-slate-500">สิ้นสัปดาห์ก่อน </span>{{ p.weighted.prev ? formatNumber(Math.round(p.weighted.prev.direct_weighted)) : '–' }}</div>
-                <div class="md:text-right text-base font-bold" :class="p.weighted.prev ? deltaClass(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted, false) : 'text-slate-300'">
-                  <span class="md:hidden text-xs font-normal text-slate-500">ต่าง </span>{{ p.weighted.prev ? moneyDelta(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted) : '–' }}
+                <div class="text-right text-base text-slate-700">{{ p.weighted.now.direct_open_count }}</div>
+                <div class="text-right text-lg font-bold text-slate-900">{{ formatNumber(Math.round(p.weighted.now.direct_weighted)) }}</div>
+                <div class="text-right text-base text-slate-600">{{ p.weighted.prev ? formatNumber(Math.round(p.weighted.prev.direct_weighted)) : '–' }}</div>
+                <div class="text-right text-base font-bold" :class="p.weighted.prev ? deltaClass(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted, false) : 'text-slate-300'">
+                  {{ p.weighted.prev ? moneyDelta(p.weighted.now.direct_weighted - p.weighted.prev.direct_weighted) : '–' }}
                 </div>
-                <div class="md:text-right text-base text-slate-700"><span class="md:hidden text-xs text-slate-500">ภายใน 3 เดือน </span>{{ formatNumber(Math.round(p.weighted.now.direct_weighted_near)) }}</div>
-                <div class="md:text-right text-base text-slate-700"><span class="md:hidden text-xs text-slate-500">ระยะยาว </span>{{ formatNumber(Math.round(p.weighted.now.direct_weighted_long)) }}</div>
-                <div class="md:text-right text-base text-slate-700"><span class="md:hidden text-xs text-slate-500">งานประมูล </span>{{ formatNumber(Math.round(p.weighted.now.bid_weighted)) }}</div>
+                <div class="text-right text-base text-slate-700">{{ formatNumber(Math.round(p.weighted.now.direct_weighted_near)) }}</div>
+                <div class="text-right text-base text-slate-700">{{ formatNumber(Math.round(p.weighted.now.direct_weighted_long)) }}</div>
+                <div class="text-right text-base text-slate-700">{{ formatNumber(Math.round(p.weighted.now.bid_weighted)) }}</div>
               </template>
-              <div v-else class="col-span-2 md:col-span-7 text-sm text-slate-400">ไม่มียอดของสัปดาห์นี้</div>
+              <div v-else class="col-span-7 text-sm text-slate-400">ไม่มียอดของสัปดาห์นี้</div>
             </div>
           </section>
         </template>
+        </template>
       </main>
     </div>
+
+    <!-- ยืนยันก่อนส่งรายงานทาง LINE (2026-12-05) — ใครได้ LINE / ใครได้แค่กระดิ่ง + เคยส่งสัปดาห์นี้แล้วหรือยัง -->
+    <div v-if="sendModal.open" class="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" @click.self="closeSend">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
+        <div class="px-6 py-4 border-b border-slate-100 text-lg font-bold text-slate-800">ส่งรายงานทาง LINE</div>
+        <div v-if="sendModal.loading" class="py-12 flex justify-center"><div class="spinner w-10 h-10"></div></div>
+        <div v-else-if="sendModal.data" class="px-6 py-4 overflow-y-auto space-y-4">
+          <div class="text-base text-slate-700 leading-relaxed">
+            ส่งลิงก์รายงานสัปดาห์ <b class="text-slate-900">{{ sendModal.data.week_label }}</b><br>
+            ให้หัวหน้าและผู้บริหารที่ติ๊กไว้ {{ sendCheckedCount }} คน — ได้ LINE {{ sendLineCount }} คน
+          </div>
+          <div v-if="sendModal.data.last_sent" class="rounded-xl bg-amber-50 ring-1 ring-amber-200 px-4 py-3 text-sm text-amber-900">
+            เคยส่งรายงานสัปดาห์นี้แล้วเมื่อ {{ formatDateTime(sendModal.data.last_sent.sent_at) }} ({{ sendModal.data.last_sent.people }} คน) — ส่งอีกครั้งผู้รับจะได้ข้อความซ้ำ
+          </div>
+          <div class="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+            <!-- ติ๊กออก = ไม่ส่งคนนี้ ระบบจำไว้ครั้งต่อไป (เช่น viewer ที่ไม่ใช่ผู้บริหารจริง — 2026-12-05) -->
+            <label v-for="r in sendModal.data.recipients" :key="r.user_id" class="px-4 py-2.5 flex items-start gap-3 cursor-pointer" :class="r.checked ? '' : 'bg-slate-50'">
+              <input type="checkbox" v-model="r.checked" class="mt-1 w-5 h-5 accent-teal-700 shrink-0 cursor-pointer">
+              <div class="min-w-0 flex-1" :class="r.checked ? '' : 'opacity-50'">
+                <div class="text-base font-semibold text-slate-800">{{ r.full_name }}</div>
+                <div class="text-xs text-slate-500">{{ roleLabel(r.role) }}<template v-if="!r.line"> · {{ r.reason }}</template></div>
+              </div>
+              <span v-if="!r.checked" class="shrink-0 text-xs font-bold rounded-full px-2.5 py-1 bg-slate-200 text-slate-600">ไม่ส่ง</span>
+              <span v-else class="shrink-0 text-xs font-bold rounded-full px-2.5 py-1" :class="r.line ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'">{{ r.line ? 'LINE + กระดิ่ง' : 'กระดิ่งเท่านั้น' }}</span>
+            </label>
+          </div>
+          <div class="text-sm text-slate-500 -mt-2">เอาติ๊กออก = ไม่ส่งให้คนนั้น ระบบจำไว้ใช้ครั้งต่อไป</div>
+          <div class="text-sm text-slate-500 leading-relaxed">คนที่ไม่ได้ LINE จะเห็นในกระดิ่งของระบบอย่างเดียว · กดลิงก์ใน LINE ดูรายงานสัปดาห์นี้ได้โดยไม่ต้องเข้าระบบ ใช้ได้ถึง {{ thaiDate(sendModal.data.expires_at) }}</div>
+          <!-- ตัวอย่างข้อความ (ตรงกับ weeklySendLine() ใน api/weekly_report.php) -->
+          <div>
+            <div class="text-sm font-semibold text-slate-700 mb-1">ข้อความที่จะส่ง</div>
+            <div class="rounded-xl ring-1 ring-slate-200 px-4 py-3 text-sm leading-relaxed">
+              <div class="text-xs text-slate-400">{{ brandName }}</div>
+              <div class="font-bold text-teal-700 mt-1">📊 รายงานกิจกรรมรายสัปดาห์</div>
+              <div class="text-slate-700 mt-1">
+                <div>สัปดาห์ {{ sendModal.data.week_label }}</div>
+                <div>กิจกรรมของ Sales แต่ละคน พร้อมให้ดูแล้ว</div>
+                <div>ลิงก์ใช้ได้ถึง {{ thaiDate(sendModal.data.expires_at) }}</div>
+              </div>
+              <div class="mt-2 rounded-lg bg-teal-700 text-white text-center font-semibold py-1.5">ดูรายงาน</div>
+            </div>
+          </div>
+        </div>
+        <div class="px-6 py-3 border-t border-slate-100 flex justify-end gap-2">
+          <button class="px-5 py-2 rounded-xl text-sm font-semibold bg-white ring-1 ring-slate-200 text-slate-600 hover:bg-slate-50 border-0 cursor-pointer" @click="closeSend">ยกเลิก</button>
+          <button class="px-5 py-2 rounded-xl text-sm font-semibold bg-teal-700 text-white hover:bg-teal-800 border-0 cursor-pointer disabled:opacity-50 disabled:cursor-default"
+            :disabled="sendModal.loading || sendModal.sending || !sendModal.data || !sendCheckedCount" @click="sendReport">{{ sendModal.sending ? 'กำลังส่ง…' : 'ส่งเลย' }}</button>
+        </div>
+      </div>
+    </div>
+
+    <app-modal ref="appModal"></app-modal>
 
     <!-- คำอธิบายทั้งหน้า -->
     <div v-if="helpOpen" class="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4" @click.self="helpOpen = false">
       <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
         <div class="px-6 py-4 border-b border-slate-100 text-lg font-bold text-slate-800">แต่ละค่าคิดมาจากไหน</div>
         <div class="px-6 py-4 overflow-y-auto space-y-3">
+          <!-- มือถือ: คำอธิบายหน้าที่ซ่อนจากหน้าหลัก -->
+          <div class="md:hidden text-sm text-slate-500 leading-relaxed">{{ pageDescription }}</div>
           <!-- สูตรแบบสั้นของแต่ละค่า -->
           <div class="rounded-xl bg-slate-50 px-4 py-3 space-y-1">
             <div v-for="v in valueRules" :key="v[0]" class="text-sm text-slate-600 leading-relaxed"><b class="text-slate-800">{{ v[0] }}</b> = {{ v[1] }}</div>
@@ -266,13 +492,13 @@
 </div>
 
 <script src="shared/vue.global.prod.js"></script>
-<script src="shared/app.js?v=106"></script>
+<script src="shared/app.js?v=107"></script>
 <script>
 const { createApp } = Vue;
 const WEEKDAYS_TH = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 const EMPTY_CELL = { count: 0, value: 0, prev_count: 0, prev_value: 0, avg4_count: 0, items: [] };
 createApp({
-  components: { AppNav },
+  components: { AppNav, AppModal },
   data() {
     return {
       authReady: false,
@@ -281,7 +507,21 @@ createApp({
       report: { today: '', week: null, prev_week: null, is_current: false, can_next: false, activities: [], totals: {}, people: [],
                 hygiene: { total: {}, stale_days: 14, never_days: 7, edit_log_since: null }, weighted: null },
       openAll: {},          // "user_id:activity" ที่กดดูทั้งหมด
+      // มือถือ (2026-12-05): แท็บหัวข้อที่เลือก ('' = หัวข้อแรก)
+      mobileTab: '',
+      weekDayShort: ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'],
+      // การเรียงคนแยกต่อหัวข้อ: ไม่มี key / false = ชื่อ ก–ฮ (ค่าตั้งต้น) / true = จำนวนมาก → น้อย — เปิดหน้าใหม่กลับเป็นชื่อเสมอ
+      sortByCount: {},
+      pageDescription: 'กิจกรรมของ Sale แต่ละคนในสัปดาห์ (จันทร์–อาทิตย์) รวมงานขายตรงและงานประมูล เทียบกับสัปดาห์ก่อน และค่าเฉลี่ย 4 สัปดาห์ก่อนหน้า',
       helpOpen: false,
+      // โหมดดูอย่างเดียวจากลิงก์ LINE (?t=click_token — 2026-12-05)
+      publicToken: '',
+      publicView: null,       // { recipient, expires_at, login_next }
+      publicError: '',
+      publicLoginNext: '',
+      // หน้าต่างยืนยันส่งรายงานทาง LINE (admin)
+      sendModal: { open: false, loading: false, sending: false, data: null },
+      brandName: 'Taiyo Sales Project',
       ruleOpen: {},         // activity ที่กด ⓘ เปิดดูวิธีนับ
       hygieneList: { user: null, kind: '' },   // ข้อ 4: รายการดีลที่กำลังกางดู (ไม่อัปเดตเกิน 14 วัน / ไม่เคยอัปเดต) ของคนไหน
       hygieneRules: [
@@ -326,6 +566,61 @@ createApp({
     };
   },
   computed: {
+    publicMode() { return !!this.publicToken; },
+    // ส่งลิงก์รายงานทาง LINE ได้เฉพาะ admin ที่ login อยู่
+    canSendLine() { return !this.publicMode && this.currentUser?.role === 'admin' && !!this.report.week; },
+    // มือถือ: แท็บ = activity ทุกตัว (ตัดวงเล็บท้ายชื่อให้สั้น) + การดูแลดีล + Weighted
+    mobileTabs() {
+      return [
+        ...this.report.activities.map(a => ({ key: a.key, label: String(a.label).replace(/\s*\(.*\)\s*$/, '') })),
+        { key: 'hygiene', label: 'ดูแลดีล' },
+        { key: 'weighted', label: 'Weighted' },
+      ];
+    },
+    // รายชื่อคนแยกตามหัวข้อ — ค่าตั้งต้น = ลำดับเดิมจาก API (Sales เรียงชื่อ แล้วต่อด้วยคนอื่นที่มีดีล)
+    // กด ⇅ = มาก → น้อย (ตัวเลขเท่ากัน → ค่ารอง → ลำดับเดิม) — ข้อมูล/วิธีนับเหมือนเดิม เปลี่ยนแค่ลำดับที่แสดง
+    sortedPeople() {
+      const order = new Map(this.report.people.map((p, i) => [p.user_id, i]));
+      const byName = (a, b) => order.get(a.user_id) - order.get(b.user_id);
+      const sortFor = key => [...this.report.people].sort((a, b) => {
+        if (!this.sortByCount[key]) return byName(a, b);
+        const ma = this.sortMetric(key, a), mb = this.sortMetric(key, b);
+        return (mb[0] - ma[0]) || (mb[1] - ma[1]) || byName(a, b);
+      });
+      const result = {};
+      for (const act of this.report.activities) result[act.key] = sortFor(act.key);
+      result.hygiene = sortFor('hygiene');
+      result.weighted = sortFor('weighted');
+      return result;
+    },
+    // สัปดาห์ปัจจุบัน: วันนี้เป็นวันที่เท่าไรของสัปดาห์ (จันทร์ = 1 … อาทิตย์ = 7)
+    weekDaysPassed() {
+      if (!this.report.week || !this.report.today) return 0;
+      const days = Math.round((new Date(this.report.today + 'T00:00:00') - new Date(this.report.week.start + 'T00:00:00')) / 86400000) + 1;
+      return Math.min(7, Math.max(1, days));
+    },
+    // เวลาที่ข้อมูลนับถึง = จุดตัดของสัปดาห์ก่อน (prev_until) + 7 วัน → "ส. 5 ธ.ค. 09:57"
+    dataUntilText() {
+      const until = this.report.prev_until;
+      if (!until) return '';
+      const d = new Date(String(until).replace(' ', 'T'));
+      if (isNaN(d.getTime())) return '';
+      d.setDate(d.getDate() + 7);
+      const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      const dayShort = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+      const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      return `${dayShort[d.getDay()]} ${d.getDate()} ${months[d.getMonth()]} ${hm}`;
+    },
+    activeMobileTab() {
+      return this.mobileTabs.some(t => t.key === this.mobileTab) ? this.mobileTab : (this.mobileTabs[0]?.key || '');
+    },
+    // เข้าระบบแล้วกลับมาที่รายงานสัปดาห์นั้น (api/notify_click.php → weekly-report.html?week=)
+    publicLoginUrl() {
+      const next = this.publicLoginNext || (this.publicToken ? 'api/notify_click.php?t=' + this.publicToken : '');
+      return 'login.html' + (next ? '?next=' + encodeURIComponent(next) : '');
+    },
+    sendCheckedCount() { return (this.sendModal.data?.recipients || []).filter(r => r.checked).length; },
+    sendLineCount() { return (this.sendModal.data?.recipients || []).filter(r => r.checked && r.line).length; },
     // กำลังดูสัปดาห์ที่จบแล้วล่าสุด (ค่าตั้งต้น) ใช่ไหม — สัปดาห์ถัดไปคือสัปดาห์ปัจจุบัน
     hygieneTotal() { return this.report.hygiene?.total || { updates: 0, prev_updates: 0, moves: 0, prev_moves: 0 }; },
     // % ดีลที่อัปเดต เป็นค่าเทียบกับดีลที่เปิดอยู่ "ตอนนี้" — แสดงเฉพาะสัปดาห์ปัจจุบันและสัปดาห์ที่เพิ่งจบ (สัปดาห์เก่ากว่านั้นไม่มีความหมาย)
@@ -359,6 +654,15 @@ createApp({
     },
   },
   async mounted() {
+    window.APP_CONFIG_READY?.then(cfg => { if (cfg?.brand_line1) this.brandName = cfg.brand_line1; });
+    const params = new URLSearchParams(window.location.search);
+    // เปิดจากปุ่ม "ดูรายงาน" ใน LINE โดยยังไม่ได้ login → ดูอย่างเดียว เฉพาะสัปดาห์ที่ส่ง
+    if (params.get('t')) {
+      this.publicToken = params.get('t');
+      this.authReady = true;
+      await this.loadPublic();
+      return;
+    }
     try {
       const res = await apiCall('GET', 'api/auth.php?action=me');
       if (!res.success) { window.location.href = 'login.html'; return; }
@@ -367,7 +671,9 @@ createApp({
       if (!['admin', 'manager', 'viewer'].includes(this.currentUser.role)) { window.location.href = 'dashboard.html'; return; }
     } catch { window.location.href = 'login.html'; return; }
     this.authReady = true;
-    await this.loadWeek('');
+    // ?week= จากลิงก์แจ้งเตือน (login แล้ว) / กระดิ่ง → เปิดสัปดาห์นั้น
+    const week = params.get('week') || '';
+    await this.loadWeek(/^\d{4}-\d{2}-\d{2}$/.test(week) ? week : '');
   },
   methods: {
     ...SharedMethods,
@@ -380,6 +686,48 @@ createApp({
       else await this.showAlert(res.message || 'โหลดข้อมูลไม่สำเร็จ', 'error');
       this.loading = false;
     },
+    async loadPublic() {
+      this.loading = true;
+      try {
+        const res = await apiCall('GET', 'api/weekly_report.php?action=public_summary&t=' + encodeURIComponent(this.publicToken));
+        if (res.success) {
+          this.report = res.data;
+          this.publicView = res.data.public_view;
+          this.publicLoginNext = res.data.public_view?.login_next || '';
+        } else {
+          this.publicLoginNext = res.data?.login_next || '';
+          this.publicError = res.data?.reason === 'login_required' ? 'ลิงก์นี้หมดอายุแล้ว หรือต้องเข้าระบบก่อนดู' : (res.message || 'ไม่พบรายงานนี้');
+        }
+      } catch {
+        this.publicError = 'เปิดรายงานนี้ไม่ได้';
+      }
+      this.loading = false;
+    },
+
+    // ── ส่งรายงานทาง LINE (admin) ──
+    async openSend() {
+      this.sendModal = { open: true, loading: true, sending: false, data: null };
+      const res = await apiCall('GET', 'api/weekly_report.php?action=send_preview&week=' + this.report.week.start);
+      if (res.success) this.sendModal.data = res.data;
+      else { this.sendModal.open = false; await this.showAlert(res.message || 'โหลดรายชื่อผู้รับไม่สำเร็จ', 'error'); }
+      this.sendModal.loading = false;
+    },
+    closeSend() { if (!this.sendModal.sending) this.sendModal = { open: false, loading: false, sending: false, data: null }; },
+    async sendReport() {
+      this.sendModal.sending = true;
+      const res = await apiCall('POST', 'api/weekly_report.php?action=send_line', { week: this.sendModal.data.week.start,
+        user_ids: this.sendModal.data.recipients.filter(r => r.checked).map(r => r.user_id) });
+      this.sendModal.sending = false;
+      if (res.success) { this.closeSend(); await this.showAlert(res.message, 'success'); }
+      else await this.showAlert(res.message || 'ส่งไม่สำเร็จ', 'error');
+    },
+    thaiDate(iso) {
+      if (!iso) return '';
+      const [y, m, d] = String(iso).slice(0, 10).split('-');
+      return `${d}/${m}/${Number(y) + 543}`;
+    },
+    personTitle(name) { return !name ? '' : (name.startsWith('คุณ') ? name : 'คุณ' + name); },
+
     async shiftWeek(days) {
       if (!this.report.week || (days > 0 && !this.report.can_next)) return;
       await this.loadWeek(this.addDays(this.report.week.start, days));
@@ -443,6 +791,43 @@ createApp({
     shownItems(p, act) {
       const items = this.cellOf(p, act).items;
       return this.isOpen(p, act) ? items : items.slice(0, 3);
+    },
+    // มือถือ: เลือกแท็บ + เลื่อนแท็บนั้นเข้ามาให้เห็นในแถบ
+    selectMobileTab(key, event) {
+      this.mobileTab = key;
+      event?.currentTarget?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    },
+    // ค่าที่ใช้เรียง [ค่าหลัก, ค่ารอง] ของแต่ละหัวข้อ
+    sortMetric(key, p) {
+      if (key === 'hygiene') return [p.hygiene?.updates || 0, p.hygiene?.open_count || 0];
+      if (key === 'weighted') return [p.weighted?.now ? Number(p.weighted.now.direct_weighted) || 0 : -1, 0];
+      const cell = p.activities?.[key] || EMPTY_CELL;
+      return [cell.count || 0, Number(cell.value) || 0];
+    },
+    // เลขอันดับ — เฉพาะคนที่ค่าหลักมากกว่า 0 (คนที่เป็น 0 ไม่ใส่อันดับ)
+    rankText(key, p, index) { return this.sortByCount[key] && this.sortMetric(key, p)[0] > 0 ? String(index + 1) : ''; },
+    toggleSort(key) { this.sortByCount[key] = !this.sortByCount[key]; },
+    // มูลค่าแบบสั้นในแถวมือถือ: ≥ 1 ล้าน = "1.19 ล้าน" / น้อยกว่า = ตัวเลขเต็ม + บาท
+    // ตัวเลขย่อในกล่องเล็กบนมือถือ (Weighted): ล้านขึ้นไป = "86.30 ล้าน" / ต่ำกว่า = เต็ม / 0 = "0"
+    moneyCompact(v) {
+      const n = Math.abs(Number(v) || 0);
+      return n >= 1000000 ? (n / 1000000).toFixed(2) + ' ล้าน' : this.formatNumber(Math.round(n));
+    },
+    moneyCompactDelta(d) {
+      const n = Math.round(Number(d) || 0);
+      return n > 0 ? '+' + this.moneyCompact(n) : n < 0 ? '-' + this.moneyCompact(n) : 'เท่าเดิม';
+    },
+    moneyShort(v) {
+      const n = Number(v) || 0;
+      if (!n) return 'ยังไม่มีมูลค่า';
+      return n >= 1000000 ? (n / 1000000).toFixed(2) + ' ล้าน' : this.formatNumber(Math.round(n)) + ' บาท';
+    },
+    // "30 พ.ย. – 6 ธ.ค. 2569" (มือถือ) — ปีเต็มท้ายครั้งเดียว
+    weekLabelShort(w) {
+      if (!w) return '';
+      const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      const part = iso => { const d = new Date(iso + 'T00:00:00'); return d.getDate() + ' ' + months[d.getMonth()]; };
+      return `${part(w.start)} – ${part(w.end)} ${Number(w.end.slice(0, 4)) + 543}`;
     },
     shortTitle(title) { return title.length > 70 ? title.slice(0, 70) + '…' : title; },
     // เปิดงานนั้นในหน้าทำงาน (ลิงก์ ?code= เปิดรายละเอียดทันที)

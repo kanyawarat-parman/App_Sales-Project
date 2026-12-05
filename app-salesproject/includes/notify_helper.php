@@ -40,7 +40,14 @@ const NOTIFY_TYPES = [
     'quote_issued'    => ['recipient' => 'sale', 'recipient_label' => 'เฉพาะเจ้าของดีลนั้น', 'bell_type' => 'system', 'ref_type' => 'quote_request', 'page' => 'quote-requests.html', 'email' => false, 'line' => true, 'channels' => ['line']],
     // ธุรการ/admin ยกเลิกคำขอใบเสนอราคาให้ (เช่น Sale แจ้งว่าไม่เอาแล้ว) → Sale เจ้าของดีล (2026-10-21) — ผ่าน notifyQuoteCancelled() / Sale ยกเลิกเอง / ระบบยกเลิกเอง ไม่แจ้ง
     'quote_cancelled' => ['recipient' => 'sale', 'recipient_label' => 'เฉพาะเจ้าของดีลนั้น', 'bell_type' => 'system', 'ref_type' => 'quote_request', 'page' => 'quote-requests.html', 'email' => false, 'line' => true, 'channels' => ['line']],
+    // รายงานกิจกรรมรายสัปดาห์ (Report Subscription — ยืนยันจากผู้ใช้ 2026-12-05) — admin กดส่งเองจากหน้า weekly-report.html (ยังไม่ตั้งเวลา)
+    //   ส่งแค่ลิงก์ ไม่สรุปยอด / ref_type 'weekly_report' + ref_id = วันจันทร์ของสัปดาห์ (YYYYMMDD) / page ถูกทับเป็น weekly-report.html?week=…
+    //   public_view = เปิดลิงก์จาก LINE ดูรายงานสัปดาห์นั้นแบบอ่านอย่างเดียวได้โดยไม่ต้อง login (weekly-report.html?t=) — ดู notifyIsWeeklyReport()
+    'weekly_report_manager' => ['recipient' => 'manager', 'recipient_label' => 'ทุกคนใน role นี้', 'public_view' => true, 'bell_type' => 'system', 'ref_type' => 'weekly_report', 'page' => 'weekly-report.html', 'email' => false, 'line' => true, 'channels' => ['line']],
+    'weekly_report_viewer'  => ['recipient' => 'viewer',  'recipient_label' => 'ทุกคนใน role นี้', 'public_view' => true, 'bell_type' => 'system', 'ref_type' => 'weekly_report', 'page' => 'weekly-report.html', 'email' => false, 'line' => true, 'channels' => ['line']],
 ];
+// role ผู้รับรายงานกิจกรรมรายสัปดาห์ → เรื่องแจ้งเตือน
+const WEEKLY_REPORT_NOTIFY_ROLES = ['manager' => 'weekly_report_manager', 'viewer' => 'weekly_report_viewer'];
 
 // กลุ่มผู้รับ (เรียงตามลำดับแสดงผลในหน้าตั้งค่าการแจ้งเตือน) — รหัส = users.role
 function notifyRecipientGroups(): array {
@@ -162,7 +169,7 @@ function notifyStageChanged(PDO $db, string $kind, int $refId, ?string $oldStage
             'ref_id'     => $refId,
             'page'       => $page,
             'line_title' => "🔄 {$what}เปลี่ยนสถานะ",
-            'line_body'  => "{$job['project_code']} {$title}\nลูกค้า: " . ($job['client'] ?: '-') . "\nSale: {$job['sale_name']}\n{$move}\nมูลค่า: {$value}",
+            'line_body'  => "{$job['project_code']} {$title}\nลูกค้า: " . ($job['client'] ?: '-') . "\nSales: {$job['sale_name']}\n{$move}\nมูลค่า: {$value}",
             'defer_line' => true,
         ];
         stageNotifySend($db, $kind, $newStage, $data, $actorId, false);
@@ -225,12 +232,17 @@ function notifyDeliveryByToken(PDO $db, string $token): ?array {
     }
 }
 
-// ดูหน้าสรุปโดยไม่ต้อง login ได้ไหม: เรื่องนี้มีหน้าสรุป (โค้ด + ตาราง) + admin เปิดไว้ + เป็นงานเดียว + ส่งมาไม่เกิน 7 วัน
+// การแจ้งเตือนนี้เป็นรายงานกิจกรรมรายสัปดาห์ใช่ไหม (ref_id = วันจันทร์ YYYYMMDD) — หน้าดูอย่างเดียวคือ weekly-report.html?t= ไม่ใช่ notify-view.html
+function notifyIsWeeklyReport(array $delivery): bool {
+    return ($delivery['ref_type'] ?? null) === 'weekly_report' && in_array($delivery['notification_type_id'] ?? null, WEEKLY_REPORT_NOTIFY_ROLES, true);
+}
+
+// ดูหน้าสรุปโดยไม่ต้อง login ได้ไหม: เรื่องนี้มีหน้าสรุป (โค้ด + ตาราง) + admin เปิดไว้ + เป็นงานเดียว (หรือรายงานรายสัปดาห์) + ส่งมาไม่เกิน 7 วัน
 // ยังไม่ได้รัน sql/add_notification_public_view.sql = ไม่ได้ (ต้อง login ตามเดิม)
 function notifyPublicViewAllowed(PDO $db, array $delivery): bool {
     $type = $delivery['notification_type_id'];
     if (empty(NOTIFY_TYPES[$type]['public_view'])) return false;
-    if (!notifyRecordKind($delivery['ref_type'] ?? null) || empty($delivery['ref_id'])) return false;
+    if ((!notifyRecordKind($delivery['ref_type'] ?? null) && !notifyIsWeeklyReport($delivery)) || empty($delivery['ref_id'])) return false;
     if (strtotime($delivery['created_at']) < time() - NOTIFY_PUBLIC_VIEW_DAYS * 86400) return false;
     $row = notifyTypeSettings($db)[$type] ?? null;
     return $row && (int)($row['public_view_supported'] ?? 0) === 1 && (int)($row['public_view'] ?? 0) === 1;
@@ -270,6 +282,7 @@ function userWantsChannel(?array $u, string $channel): bool {
  * ส่งแจ้งเตือน 1 เรื่อง ถึงผู้ใช้ 1 คน
  * $data: title, body (ข้อความกระดิ่ง), ref_id (ไอดีอ้างอิงของกระดิ่ง), ref_type / page (ทับค่าเริ่มต้นของประเภทได้)
  *        line_title, line_body (ข้อความ LINE — ไม่ใส่ใช้ข้อความเดียวกับกระดิ่ง)
+ *        line_button = ข้อความบนปุ่มใน LINE (ไม่ใส่ = "ดูรายละเอียด")
  *        defer_line = true → ส่ง LINE หลังตอบหน้าเว็บแล้ว (ใช้กับจุดที่เรียกก่อนตอบกลับ เช่น แจ้งธุรการตอนชนะงาน — ผู้ใช้ไม่ต้องรอ LINE)
  * คืน ['bell' => bool, 'notification_id' => int|null, 'line' => ['ok'=>..,'error'=>..]|null (null = ไม่ได้ส่ง/ส่งภายหลัง)]
  * ผล LINE ทุกครั้ง (ส่งแล้ว / ไม่สำเร็จ / ไม่ได้ส่ง + สาเหตุ) บันทึกใน notification_deliveries — อีเมลบันทึกผ่าน notifyEmail()
@@ -299,7 +312,7 @@ function notify(PDO $db, string $type, int $userId, array $data, ?int $actorId =
 
         $delivery = deliveryStart($db, $out['notification_id'], $type, $userId, 'line', $page, $actorId);
         $push = [$db, $delivery['id'], (string)$to['line_user_id'], (string)($data['line_title'] ?? $data['title']),
-                 (string)($data['line_body'] ?? $data['body'] ?? ''), $delivery['url'], $type, $userId];
+                 (string)($data['line_body'] ?? $data['body'] ?? ''), $delivery['url'], $type, $userId, (string)($data['line_button'] ?? 'ดูรายละเอียด')];
         if (!empty($data['defer_line'])) {
             queueDeferredLinePush($push);
             return $out;
@@ -398,8 +411,8 @@ function deliverySkip(PDO $db, ?int $notificationId, string $type, int $userId, 
     }
 }
 
-function sendNotifyLine(PDO $db, ?int $deliveryId, string $lineUserId, string $title, string $body, string $url, string $type, int $userId): array {
-    $r = sendLinePush($lineUserId, $title, $body, $url);
+function sendNotifyLine(PDO $db, ?int $deliveryId, string $lineUserId, string $title, string $body, string $url, string $type, int $userId, string $buttonLabel = 'ดูรายละเอียด'): array {
+    $r = sendLinePush($lineUserId, $title, $body, $url, $buttonLabel);
     if (!$r['ok']) error_log("[notify] {$type} user {$userId} LINE failed: " . $r['error']);
     deliveryFinish($db, $deliveryId, $r['ok'], $r['ok'] ? null : $r['error']);
     return $r;
@@ -483,7 +496,7 @@ function notifyDealWon(PDO $db, string $kind, int $refId, array $user): void {
             'line_body'  => "{$job['project_code']} {$title}\nลูกค้า: " . ($job['client'] ?: '-')
                           . (!empty($job['deal_type_name']) ? "\nประเภทดีล: {$job['deal_type_name']}" : '')
                           . (notifyProductLine($job) !== '' ? "\n" . notifyProductLine($job) : '')
-                          . "\n{$valueLabel}: {$value}\nSale: {$job['sale_name']}\nคาดส่งมอบ: {$edd}",
+                          . "\n{$valueLabel}: {$value}\nSales: {$job['sale_name']}\nคาดส่งมอบ: {$edd}",
             'defer_line' => true,
         ];
         // ส่งตามตาราง "แจ้งเมื่องานเข้าขั้น" — ขั้น ชนะการประมูล / ปิดดีลได้ (2026-10-22)
@@ -540,7 +553,7 @@ function notifyDealCreated(PDO $db, int $itemId, array $user, string $trigger): 
             'line_body'  => "{$job['project_code']} {$title}\nลูกค้า: " . ($job['client'] ?: '-')
                           . (!empty($job['deal_type_name']) ? "\nประเภทดีล: {$job['deal_type_name']}" : '')
                           . (notifyProductLine($job) !== '' ? "\n" . notifyProductLine($job) : '')
-                          . "\nมูลค่า: {$value} · โอกาสปิด {$prob}\nคาดปิด: {$close}\nSale: {$job['sale_name']}",
+                          . "\nมูลค่า: {$value} · โอกาสปิด {$prob}\nคาดปิด: {$close}\nSales: {$job['sale_name']}",
             'defer_line' => true,
         ];
         // ส่งตามตาราง "แจ้งเมื่องานเข้าขั้น" — แถว ดีลใหม่ (2026-10-22)
@@ -604,7 +617,7 @@ function notifyDealLost(PDO $db, string $kind, int $refId, array $user, bool $sa
         $customerCancelled = $cancelled && !$job['win_loss_reason_name'] && trim((string)$job['win_loss_note']) !== '';
         $head  = $kind === 'bid'
             ? ($cancelled
-                ? ($saleDeclined ? '🚫 Sale ไม่เข้าประมูล' : ($customerCancelled ? '🚫 หน่วยงาน/ลูกค้ายกเลิก' : ($job['win_loss_reason_name'] ? '🚫 ไม่เข้าประมูล' : '🚫 ยกเลิกงานประมูล')))
+                ? ($saleDeclined ? '🚫 Sales ไม่เข้าประมูล' : ($customerCancelled ? '🚫 หน่วยงาน/ลูกค้ายกเลิก' : ($job['win_loss_reason_name'] ? '🚫 ไม่เข้าประมูล' : '🚫 ยกเลิกงานประมูล')))
                 : '❌ แพ้การประมูล')
             : '❌ ดีลไม่สำเร็จ (งานขายตรง)';
         $money = fn($v) => ($v !== null && (float)$v > 0) ? number_format((float)$v, 0, '.', ',') . ' บาท' : '-';
@@ -627,7 +640,7 @@ function notifyDealLost(PDO $db, string $kind, int $refId, array $user, bool $sa
             $lines[] = "{$winnerPriceLabel}: " . $money($job['winning_price']);
             $lines[] = "{$ourLabel}: " . $money($job['our_price']) . $gapText;
         }
-        $lines[] = "Sale: {$job['sale_name']}";
+        $lines[] = "Sales: {$job['sale_name']}";
         if (trim((string)$job['win_loss_note']) !== '') $lines[] = 'หมายเหตุ: ' . mb_substr(trim($job['win_loss_note']), 0, 200);
 
         $data = [
@@ -680,7 +693,7 @@ function notifySaleCancelled(PDO $db, int $assignmentId, array $user, bool $sale
         // แยกแบบเดียวกับ notifyDealLost(): มีเหตุผลไม่เข้าประมูล = เราไม่เข้าเอง / ไม่มีเหตุผล + มีสาเหตุ = หน่วยงาน/ลูกค้ายกเลิก
         $note = trim((string)$job['win_loss_note']);
         $customerCancelled = !$saleDeclined && !$job['win_loss_reason_name'] && $note !== '';
-        $head = $customerCancelled ? '🚫 หน่วยงาน/ลูกค้ายกเลิก (Sale แจ้ง)' : '🚫 Sale ไม่เข้าประมูล';
+        $head = $customerCancelled ? '🚫 หน่วยงาน/ลูกค้ายกเลิก (Sales แจ้ง)' : '🚫 Sales ไม่เข้าประมูล';
         $reason = $job['win_loss_reason_name']
             ? $job['win_loss_reason_name'] . ($note !== '' ? ' — ' . mb_substr($note, 0, 150) : '')
             : ($customerCancelled ? 'หน่วยงาน/ลูกค้ายกเลิก — ' . mb_substr($note, 0, 150)
@@ -701,7 +714,7 @@ function notifySaleCancelled(PDO $db, int $assignmentId, array $user, bool $sale
             'ref_type'   => 'bid_cancelled_by_sale',
             'ref_id'     => $assignmentId,
             'line_title' => $head,
-            'line_body'  => "{$job['project_code']} {$title}\nหน่วยงาน: " . ($job['client'] ?: '-') . "\nเหตุผล: {$reason}\nวันปิดรับซอง: {$closeText}\nSale: {$job['sale_name']}",
+            'line_body'  => "{$job['project_code']} {$title}\nหน่วยงาน: " . ($job['client'] ?: '-') . "\nเหตุผล: {$reason}\nวันปิดรับซอง: {$closeText}\nSales: {$job['sale_name']}",
             'defer_line' => true,
         ];
         $admins = $db->query("SELECT id FROM users WHERE role = 'salesadmin' AND is_active = 1")->fetchAll(PDO::FETCH_COLUMN);

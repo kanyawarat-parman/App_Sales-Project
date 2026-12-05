@@ -712,6 +712,11 @@ const AppNav = {
       if (n.ref_type === 'announcements_imported') window.location.href = 'bid_decision.html';
       // Sale ขอใบเสนอราคา → ธุรการเปิดคำขอนั้นในหน้าคำขอใบเสนอราคา (2026-10-14)
       if (n.ref_type === 'quote_request' && n.ref_id) window.location.href = 'quote-requests.html?request_id=' + n.ref_id;
+      // รายงานกิจกรรมรายสัปดาห์ (2026-12-05) → เปิดรายงานสัปดาห์นั้น (ref_id = วันจันทร์ YYYYMMDD)
+      if (n.ref_type === 'weekly_report' && n.ref_id) {
+        const ymd = String(n.ref_id);
+        window.location.href = 'weekly-report.html?week=' + ymd.slice(0, 4) + '-' + ymd.slice(4, 6) + '-' + ymd.slice(6, 8);
+      }
     },
     async markAllRead() {
       await apiCall('POST', 'api/notifications.php?action=read_all');

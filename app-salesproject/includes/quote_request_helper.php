@@ -516,7 +516,7 @@ function notifyQuoteRequested(PDO $db, int $quoteRequestId, array $user): void {
             'page'       => 'quote-requests.html?code=' . rawurlencode($req['quote_request_code']),
             'line_title' => "📄 {$type}",
             'line_body'  => "{$req['quote_request_code']} · {$req['project_code']}\n{$title}\nลูกค้า: " . ($req['customer_name'] ?: '-')
-                          . "\nประเภทงาน: {$kind}\nSale: {$req['sale_name']}"
+                          . "\nประเภทงาน: {$kind}\nSales: {$req['sale_name']}"
                           . ($req['needed_by_date'] ? "\nต้องการใบภายใน: " . thaiShortDate($req['needed_by_date']) : '')
                           . ($note !== '' ? "\nรายละเอียด: " . mb_substr($note, 0, 300) : '')
                           . ($fileCount ? "\n📎 แนบไฟล์ {$fileCount} ไฟล์ — เปิดดูในคำขอ" : ''),

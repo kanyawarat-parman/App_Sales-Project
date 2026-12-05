@@ -15,8 +15,10 @@ function lineTokenConfigured(): bool {
 
 /**
  * ส่ง push message 1 ข้อความ
- * - มี $url → Flex bubble: หัวข้อ + เนื้อหา + ปุ่ม "ดูรายละเอียด" (เปิดหน้าในระบบ)
+ * - มี $url → Flex bubble: ชื่อระบบ + หัวข้อ + เนื้อหา + ปุ่ม (ค่าตั้งต้น "ดูรายละเอียด" — เปิดหน้าในระบบ)
  * - ไม่มี $url → ข้อความธรรมดา
+ * - ทุกข้อความมีชื่อระบบ (BRAND_LINE1) นำหน้า — LINE OA ใช้ร่วมกับระบบอื่นของบริษัท ผู้รับต้องรู้ว่ามาจากระบบไหน
+ *   (ยืนยันจากผู้ใช้ 2026-12-05: บรรทัดเล็กสีเทาบนสุดของกล่อง + "[ชื่อระบบ]" หน้าข้อความแจ้งเตือนบนมือถือ)
  * คืนค่า ['ok' => bool, 'status' => HTTP code, 'error' => สาเหตุภาษาไทย|null]
  */
 // ให้ LINE เปิดลิงก์ในเบราว์เซอร์ของมือถือ (Chrome / Safari) แทนเบราว์เซอร์ใน LINE — ใช้การ login เดียวกับที่ผู้ใช้เปิดเว็บเอง (2026-10-10)
@@ -25,28 +27,30 @@ function lineExternalUrl(string $url): string {
     return $url . (strpos($url, '?') === false ? '?' : '&') . 'openExternalBrowser=1';
 }
 
-function sendLinePush(string $lineUserId, string $title, string $body, ?string $url = null): array {
+function sendLinePush(string $lineUserId, string $title, string $body, ?string $url = null, string $buttonLabel = 'ดูรายละเอียด'): array {
     if (!lineTokenConfigured()) return ['ok' => false, 'status' => 0, 'error' => 'ยังไม่ได้ตั้ง LINE Token (LINE_TOKEN) ในระบบ'];
     if (!isValidLineUserId($lineUserId)) return ['ok' => false, 'status' => 0, 'error' => 'รหัส LINE ของผู้รับไม่ถูกต้อง (ต้องขึ้นต้นด้วย U ตามด้วยตัวอักษร 32 ตัว)'];
 
-    $altText = mb_substr(trim($title . ' ' . $body), 0, 390);
+    $brand   = defined('BRAND_LINE1') ? trim((string)BRAND_LINE1) : '';
+    $altText = mb_substr(($brand !== '' ? '[' . $brand . '] ' : '') . trim($title . ' ' . $body), 0, 390);
     if ($url) {
         $message = [
             'type' => 'flex', 'altText' => $altText,
             'contents' => [
                 'type' => 'bubble',
-                'body' => ['type' => 'box', 'layout' => 'vertical', 'spacing' => 'md', 'contents' => [
+                'body' => ['type' => 'box', 'layout' => 'vertical', 'spacing' => 'md', 'contents' => array_values(array_filter([
+                    $brand !== '' ? ['type' => 'text', 'text' => mb_substr($brand, 0, 60), 'size' => 'xs', 'color' => '#94a3b8'] : null,
                     ['type' => 'text', 'text' => mb_substr($title, 0, 100), 'weight' => 'bold', 'size' => 'md', 'wrap' => true, 'color' => '#0f766e'],
                     ['type' => 'text', 'text' => mb_substr($body, 0, 1500), 'size' => 'sm', 'wrap' => true, 'color' => '#334155'],
-                ]],
+                ]))],
                 'footer' => ['type' => 'box', 'layout' => 'vertical', 'contents' => [
                     ['type' => 'button', 'style' => 'primary', 'color' => '#0f766e', 'height' => 'sm',
-                     'action' => ['type' => 'uri', 'label' => 'ดูรายละเอียด', 'uri' => lineExternalUrl($url)]],
+                     'action' => ['type' => 'uri', 'label' => mb_substr($buttonLabel, 0, 20), 'uri' => lineExternalUrl($url)]],
                 ]],
             ],
         ];
     } else {
-        $message = ['type' => 'text', 'text' => mb_substr(trim($title . "\n" . $body), 0, 4900)];
+        $message = ['type' => 'text', 'text' => mb_substr(($brand !== '' ? '[' . $brand . "]\n" : '') . trim($title . "\n" . $body), 0, 4900)];
     }
 
     $ch = curl_init(LINE_API_PUSH);

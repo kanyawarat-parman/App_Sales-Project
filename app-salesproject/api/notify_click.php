@@ -3,6 +3,7 @@
 // GET ?t=click_token (notification_deliveries) — ไม่ใช่ JSON API จึงตอบด้วย redirect แทน jsonResponse()
 // - ยังไม่ได้ login → เรื่องที่ admin เปิด "ดูโดยไม่ต้อง login" ไปหน้าสรุปงาน notify-view.html (ดูอย่างเดียว 7 วัน — 2026-10-10)
 //   เรื่องอื่น → ไปหน้า login พร้อม next กลับมาที่นี่
+//   รายงานกิจกรรมรายสัปดาห์ → weekly-report.html?t= (ดูอย่างเดียว เฉพาะสัปดาห์ที่ส่ง — 2026-12-05)
 // - target_page มี ?code=รหัสงาน → หน้าปลายทางเปิดรายละเอียดงานนั้นเอง (2026-10-10)
 // - นับเฉพาะเมื่อผู้ที่ login คือผู้รับคนนั้น และนับครั้งแรกครั้งเดียว — ระบบสแกนลิงก์ของเมลบริษัทไม่มี session จึงไม่ถูกนับ
 // - รหัสไม่ถูกต้อง / ไม่พบ / ยังไม่มีตาราง → ไปหน้าภาพรวม (ไม่แสดง error ให้ผู้ใช้)
@@ -19,7 +20,10 @@ if (!$user) {
     try {
         $db = (new Database())->getConnection();
         $d  = notifyDeliveryByToken($db, $token);
-        if ($d && notifyPublicViewAllowed($db, $d)) redirectTo('notify-view.html?t=' . $token);
+        if ($d && notifyPublicViewAllowed($db, $d)) {
+            // รายงานกิจกรรมรายสัปดาห์ → หน้ารายงานโหมดดูอย่างเดียว (สัปดาห์ที่ส่งเท่านั้น — 2026-12-05) / งานเดียว → หน้าสรุปงาน
+            redirectTo((notifyIsWeeklyReport($d) ? 'weekly-report.html?t=' : 'notify-view.html?t=') . $token);
+        }
     } catch (Throwable $e) {
         error_log('[notify_click] public view: ' . $e->getMessage());
     }
