@@ -3,6 +3,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../includes/deal_hygiene_helper.php';   // staleDealCountsByOwner() — ตัวเดียวกับรายงานรายสัปดาห์ ข้อ 4 (2026-12-14)
 
 $user  = requireAuth();
 $db    = (new Database())->getConnection();
@@ -191,6 +192,55 @@ if (in_array($user['role'], ['manager', 'admin', 'viewer'])) {   // viewer (ผ�
         $r['sla_over'] = (int)$r['sla_over'];
     }
     $data['team_stats'] = $rows;
+
+    // ===== หน้าภาพรวม = งานที่ต้องจัดการ ณ ตอนนี้ (Action dashboard — ยืนยันจากผู้ใช้ 2026-12-14 รอบ 1: หัวหน้า / ผู้บริหาร / admin) =====
+    // ทุกตัวเลขเป็นสถานะ ณ ตอนนี้ ไม่มีช่วงเวลา — ผลงาน / Win Rate ดูที่หน้างานประมูล / งานขายตรง (ไม่คำนวณซ้ำที่นี่)
+
+    // ประกาศวันนี้ที่ยังไม่ตัดสินใจ — เดิมคำนวณให้ธุรการ/admin เท่านั้น
+    if (!isset($data['pending_decision'])) {
+        $stmt = $db->prepare("SELECT COUNT(*) FROM announcements WHERE announce_date = ? AND (bid_decision IS NULL OR bid_decision = '')");
+        $stmt->execute([$today]);
+        $data['pending_decision'] = (int)$stmt->fetchColumn();
+    }
+
+    // งานประมูลรอประกาศผล (ยื่นซองแล้ว)
+    $data['awaiting_result'] = (int)$db->query("SELECT COUNT(*) FROM project_assignments WHERE status = 'รอประกาศผล'")->fetchColumn();
+
+    // คำขอใบเสนอราคาที่ยังไม่ออกใบ — สถานะเดียวกับป้าย "รอออกใบเสนอราคา" บนการ์ดดีล (pending = รอ / accepted = ธุรการรับเรื่องแล้ว)
+    $data['quote_pending'] = (int)$db->query("SELECT COUNT(*) FROM quote_requests WHERE status IN ('pending','accepted')")->fetchColumn();
+
+    // ดีลขายตรงเลยวันนัดติดตาม — เงื่อนไขเดียวกับ computePipelineStats() ใน api/pipeline_items.php (ป้าย "เลยนัดติดตาม" หน้างานขายตรง)
+    //   ไม่นับดีลคู่งานประมูล / ไม่นับ Deal Signed / Delivered / Lost
+    $stmt = $db->prepare("SELECT assigned_to, COUNT(*) AS cnt FROM pipeline_items
+                          WHERE source_type <> 'ebidding' AND stage NOT IN ('Deal Signed','Delivered','Lost')
+                            AND next_followup_date IS NOT NULL AND next_followup_date < ?
+                          GROUP BY assigned_to");
+    $stmt->execute([$today]);
+    $followupBy = [];
+    foreach ($stmt->fetchAll() as $r) $followupBy[(int)$r['assigned_to']] = (int)$r['cnt'];
+    $data['followup_overdue'] = array_sum($followupBy);
+
+    // ดีลไม่อัปเดตเกิน 14 วัน (ประมูล + ขายตรง) — นิยามเดียวกับรายงานกิจกรรมรายสัปดาห์ ข้อ 4
+    $staleBy = staleDealCountsByOwner($db);
+    $data['stale_days']  = DEAL_HYGIENE_STALE_DAYS;
+    $data['stale_deals'] = array_sum($staleBy);
+
+    // ตาราง "ต้องตามใคร" — Sale ที่ใช้งานอยู่ + ผู้ใช้อื่นที่มีงานค้างอยู่ในชื่อ (เหมือนรายงานรายสัปดาห์ — ยอดรวมการ์ดจึงเท่ากับผลรวมตาราง)
+    //   เรียงจากงานค้างรวมมากสุด / SLA เกินใช้ค่าเดียวกับ team_stats
+    $slaBy = [];
+    foreach ($rows as $r) $slaBy[(int)$r['id']] = (int)$r['sla_over'];
+    $ownerIds = array_values(array_filter(array_unique(array_merge(array_keys(array_filter($followupBy)), array_keys(array_filter($staleBy)), array_keys(array_filter($slaBy))))));
+    $inOwners = $ownerIds ? ' OR id IN (' . implode(',', array_map('intval', $ownerIds)) . ')' : '';
+    $followTable = [];
+    foreach ($db->query("SELECT id, full_name, avatar_color, photo_url FROM users WHERE (role = 'sale' AND is_active = 1)$inOwners")->fetchAll() as $u) {
+        $uid  = (int)$u['id'];
+        $sla  = $slaBy[$uid] ?? 0;
+        $fup  = $followupBy[$uid] ?? 0;
+        $stl  = $staleBy[$uid] ?? 0;
+        $followTable[] = $u + ['sla_over' => $sla, 'followup_overdue' => $fup, 'stale' => $stl, 'total' => $sla + $fup + $stl];
+    }
+    usort($followTable, fn($a, $b) => [$b['total'], $a['full_name']] <=> [$a['total'], $b['full_name']]);
+    $data['follow_up_table'] = $followTable;
 }
 
 // ===== SalesAdmin / Admin specific =====

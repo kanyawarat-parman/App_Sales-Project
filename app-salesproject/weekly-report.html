@@ -207,7 +207,7 @@
           </section>
 
           <!-- ข้อ 4 การดูแลดีลหลังสร้าง (Pipeline hygiene — ยืนยันจากผู้ใช้ 2026-12-02): Sale สร้างดีลแล้วหายไป หรือกลับมาอัปเดตสม่ำเสมอ -->
-          <section class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden" :class="activeMobileTab === 'hygiene' ? '' : 'hidden md:block'">
+          <section id="hygiene" class="bg-white rounded-2xl ring-1 ring-slate-200 mb-5 overflow-hidden scroll-mt-4" :class="activeMobileTab === 'hygiene' ? '' : 'hidden md:block'">
             <div class="px-4 md:px-5 py-3 border-b border-slate-100 flex items-baseline gap-x-3 gap-y-1 flex-wrap">
               <h2 class="text-lg font-bold text-slate-800">{{ report.activities.length + 1 }}. การดูแลดีลหลังสร้าง</h2>
               <button type="button" @click="ruleOpen.hygiene = !ruleOpen.hygiene" aria-label="วิธีนับ การดูแลดีลหลังสร้าง" title="วิธีนับ"
@@ -672,6 +672,13 @@ createApp({
     // ?week= จากลิงก์แจ้งเตือน (login แล้ว) / กระดิ่ง → เปิดสัปดาห์นั้น
     const week = params.get('week') || '';
     await this.loadWeek(/^\d{4}-\d{2}-\d{2}$/.test(week) ? week : '');
+    // ?tab=hygiene จากหน้าภาพรวม (กล่อง "ดีลไม่อัปเดตเกิน 14 วัน") → เปิดส่วนการดูแลดีล (มือถือ = แท็บ / จอใหญ่ = เลื่อนลงไป) (2026-12-14)
+    if (params.get('tab') === 'hygiene') {
+      this.mobileTab = 'hygiene';
+      await this.$nextTick();
+      // รอรูป / ตารางด้านบนวางเสร็จก่อน (เลื่อนแบบนุ่มขณะหน้ายังขยับ = เลยตำแหน่ง)
+      setTimeout(() => document.getElementById('hygiene')?.scrollIntoView({ block: 'start' }), 400);
+    }
   },
   methods: {
     ...SharedMethods,

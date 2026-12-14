@@ -36,7 +36,7 @@
         <template v-else>
           <dashboard-salesadmin v-if="currentUser.role === 'salesadmin'" :data="data"></dashboard-salesadmin>
           <!-- viewer (ผู้บริหาร ดูอย่างเดียว — 2026-10-22) ใช้ภาพรวมแบบหัวหน้า -->
-          <dashboard-manager v-else-if="currentUser.role === 'manager' || currentUser.role === 'viewer'" :data="data"></dashboard-manager>
+          <dashboard-manager v-else-if="currentUser.role === 'manager' || currentUser.role === 'viewer'" :data="data" :role="currentUser.role"></dashboard-manager>
           <dashboard-sale v-else-if="currentUser.role === 'sale'" :data="data"></dashboard-sale>
           <dashboard-admin v-else :data="data"></dashboard-admin>
         </template>
@@ -52,9 +52,9 @@
 <script src="shared/vue.global.prod.js"></script>
 <script src="shared/app.js?v=107"></script>
 <script src="shared/dashboard-salesadmin.js?v=14"></script>
-<script src="shared/dashboard-manager.js?v=3"></script>
+<script src="shared/dashboard-manager.js?v=5"></script>
 <script src="shared/dashboard-sale.js?v=11"></script>
-<script src="shared/dashboard-admin.js?v=3"></script>
+<script src="shared/dashboard-admin.js?v=4"></script>
 <script>
 const { createApp } = Vue;
 

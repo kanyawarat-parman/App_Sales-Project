@@ -377,6 +377,10 @@
               <button type="button" @click="importFilter = importFilter === 'pending' ? '' : 'pending'" class="inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold border-0 cursor-pointer border-l border-amber-300"
                 :class="importFilter === 'pending' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'">ยังไม่ตรวจ ({{ importPendingCount }})</button>
             </div>
+            <!-- งานเลยกำหนด SLA ที่ยังไม่จบ — กดจากหน้าภาพรวม (?sla=over) จะเปิดตัวกรองนี้ให้ / กดซ้ำ = ยกเลิก (2026-12-14) -->
+            <button v-if="slaOverCount || slaOverFilter" type="button" @click="slaOverFilter = !slaOverFilter"
+              class="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer ring-1 ring-red-300 shrink-0"
+              :class="slaOverFilter ? 'bg-red-600 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'">เลยกำหนด SLA ({{ slaOverCount }})</button>
             <button @click="modal = {type:'adv-filter'}"
               class="inline-flex items-center gap-1.5 border border-slate-200 rounded-full px-3 py-2 text-sm font-semibold bg-white text-slate-600 hover:bg-slate-50 cursor-pointer transition-colors shrink-0"
               :class="{'!border-teal-400 !text-teal-700 !bg-teal-50': advFilterCount>0}">
@@ -1501,6 +1505,7 @@ createApp({
       docs: null,
       docsLoading: false,
       kanban: {},
+      slaOverFilter: false,       // ตัวกรอง "เลยกำหนด SLA" เฉพาะงานที่ยังไม่จบ — เปิดจากหน้าภาพรวม ?sla=over (2026-12-14)
       importFilter: '',           // ตัวกรองข้อมูลย้อนหลัง: '' = ไม่กรอง / 'all' = นำเข้าทั้งหมด / 'pending' = ยังไม่ตรวจ (2026-10-01)
       stats: {},
       perSale: [],
@@ -1557,6 +1562,9 @@ createApp({
     importFilter() {
       if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().draw();
     },
+    slaOverFilter() {
+      if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().draw();
+    },
     // เรียงตาม — มุมมอง Kanban/การ์ด reactive อยู่แล้วผ่าน computed แต่ตาราง DataTables ต้องสั่ง order() เองเพราะไม่ reactive (ยืนยันจากผู้ใช้ 2026-09-20)
     sortBy() {
       if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().order(this.tableSortOrder).draw();
@@ -1570,6 +1578,9 @@ createApp({
     // จำนวนงานย้อนหลังที่นำเข้าทั้งหมด ทุกสถานะ (ปุ่ม "ข้อมูลย้อนหลังทั้งหมด")
     importAllCount() {
       return Object.values(this.kanban || {}).flat().filter(c => c && Number(c.is_import) === 1).length;
+    },
+    slaOverCount() {
+      return Object.values(this.kanban || {}).flat().filter(c => c && this.isSlaOver(c)).length;
     },
     tabItems() {
       return [
@@ -1811,6 +1822,11 @@ createApp({
       return this.matchesSearch(rowData);
     });
     if (this.isManager) this.loadSales();
+    // ลิงก์จากหน้าภาพรวม: ?sla=over (เลยกำหนด SLA) / ?status= (แท็บสถานะ) / ?sale= (Sale คนนั้น — role ที่เห็นทั้งทีม) (2026-12-14)
+    const linkParams = new URLSearchParams(window.location.search);
+    if (linkParams.get('sla') === 'over') this.slaOverFilter = true;
+    if (STAGES.some(st => st.key === linkParams.get('status'))) this.activeStatusTab = linkParams.get('status');
+    if (this.isManager && /^\d+$/.test(linkParams.get('sale') || '')) this.filter.assigned_to = linkParams.get('sale');
     this.loadWinLossMasters();
     this.loadData();
     this.openDetailFromLink();   // ลิงก์ ?code= จาก LINE / อีเมล / กระดิ่ง → เปิดรายละเอียดงานนั้น (2026-10-10)
@@ -2307,7 +2323,13 @@ createApp({
 
     // ช่องค้นหาด่วน — กรอง client-side ทับข้อมูลที่กรองไว้แล้ว (Sales/ช่วงเวลา/ตัวกรองเพิ่มเติม/แสดงงานปิด/แท็บสถานะ) อีกชั้นเดียว
     // ค้นได้ 4 ฟิลด์: ชื่อโครงการ, ชื่อหน่วยงาน, รหัสงานกลาง, เลขที่โครงการ e-GP (ยืนยันจากผู้ใช้ 2026-09-20)
+    // เลยกำหนด SLA และงานยังไม่จบ — เงื่อนไขเดียวกับ sla_breach ในหน้าภาพรวม (api/dashboard.php)
+    //   งานที่จบแล้ว (ชนะ / ส่งมอบ / แพ้ / ยกเลิก) อาจยังมี sla_status = 'เกิน' ค้างอยู่ จึงต้องดูสถานะด้วย
+    isSlaOver(card) {
+      return card.sla_status === 'เกิน' && ['รอดำเนินการ', 'รับงาน/ศึกษา TOR', 'จัดเตรียมยื่นข้อเสนอ', 'รอประกาศผล'].includes(card.status);
+    },
     matchesSearch(card) {
+      if (this.slaOverFilter && !this.isSlaOver(card)) return false;
       if (this.importFilter === 'pending' && Number(card.import_pending) !== 1) return false;
       if (this.importFilter === 'all' && Number(card.is_import) !== 1) return false;
       const q = this.filter.search.trim().toLowerCase();
