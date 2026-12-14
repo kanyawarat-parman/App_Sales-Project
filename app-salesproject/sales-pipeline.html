@@ -401,6 +401,11 @@
             <button v-if="spNoAccountCount || spNoAccountFilter" type="button" @click="spNoAccountFilter = !spNoAccountFilter"
               class="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer ring-1 ring-amber-300 shrink-0"
               :class="spNoAccountFilter ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'">ยังไม่ผูกลูกค้า ({{ spNoAccountCount }})</button>
+            <!-- ตัวกรองที่เปิดจากหน้าภาพรวม (?quick=stale / quote_confirmed) — ขึ้นเฉพาะตอนเปิดอยู่ กด ✕ = ยกเลิก (2026-12-14 รอบ 2) -->
+            <button v-if="spQuickFilter" type="button" @click="spQuickFilter = ''"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer shrink-0 bg-teal-700 text-white">
+              {{ spQuickFilterLabel }} ({{ spQuickFilterCount }}) <span aria-hidden="true">✕</span>
+            </button>
             <!-- ดีลเลยวันนัดติดตาม — กดจากหน้าภาพรวม (?quick=followup_overdue) จะเปิดตัวกรองนี้ให้ / กดซ้ำ = ยกเลิก (2026-12-14) -->
             <button v-if="spFollowupOverdueCount || spFollowupOverdueFilter" type="button" @click="spFollowupOverdueFilter = !spFollowupOverdueFilter"
               class="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer ring-1 ring-red-300 shrink-0"
@@ -2164,6 +2169,8 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
       spFormTab: 'deal',         // แท็บในหน้าต่างดีล: deal / quote / history (2026-10-14)
       spOpenFilterDropdown: null, // null | 'source' | 'period' | 'sort' — controls header/toolbar custom dropdowns (ยืนยันจากผู้ใช้ 2026-09-21 ใช้หลักการเดียวกับ bid-pipeline.html)
       spNoAccountFilter: false,   // ตัวกรอง "ยังไม่ผูกลูกค้า" (2026-10-14)
+      spQuickFilter: '',                // ตัวกรองจากหน้าภาพรวม: 'stale' (ไม่อัปเดตเกิน 14 วัน) / 'quote_confirmed' (ลูกค้ายืนยันใบแล้ว) (2026-12-14 รอบ 2)
+      spStaleCodes: [],                 // รหัสดีลที่ไม่อัปเดตเกิน 14 วัน จาก api/dashboard.php?action=stale_codes (สูตรเดียวกับรายงานรายสัปดาห์ ข้อ 4)
       spFollowupOverdueFilter: false,   // ตัวกรอง "เลยนัดติดตาม" — เปิดจากหน้าภาพรวม ?quick=followup_overdue (2026-12-14)
       spImportFilter: '',         // ตัวกรองข้อมูลย้อนหลัง: '' = ไม่กรอง / 'all' = นำเข้าทั้งหมด / 'pending' = ยังไม่ตรวจ (2026-10-01)
       spSearch: '', // ค้นหา client-side ทันที (ไม่ยิง API) — คนละส่วนกับ spFilter.client_q ที่อยู่ในตัวกรองเพิ่มเติม (server-side)
@@ -2199,6 +2206,14 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
     },
     spFollowupOverdueCount() {
       return Object.values(this.spKanban || {}).flat().filter(c => c && this.spIsFollowupOverdue(c)).length;
+    },
+    spQuickFilterLabel() {
+      if (this.spQuickFilter === 'stale') return 'ไม่อัปเดตเกิน 14 วัน';
+      if (this.spQuickFilter === 'quote_confirmed') return 'ลูกค้ายืนยันใบแล้ว — รอปิดดีล';
+      return '';
+    },
+    spQuickFilterCount() {
+      return Object.values(this.spKanban || {}).flat().filter(c => c && this.spMatchesQuick(c)).length;
     },
     spImportAllCount() {
       return Object.values(this.spKanban || {}).flat().filter(c => c && Number(c.is_import) === 1).length;
@@ -2529,6 +2544,9 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
     spFollowupOverdueFilter() {
       if ($.fn.dataTable.isDataTable('#spTable')) $('#spTable').DataTable().draw();
     },
+    spQuickFilter() {
+      if ($.fn.dataTable.isDataTable('#spTable')) $('#spTable').DataTable().draw();
+    },
     // เรียงตาม — มุมมอง Kanban/การ์ด reactive อยู่แล้วผ่าน computed แต่ตาราง DataTables ต้องสั่ง order() เองเพราะไม่ reactive
     spSortBy() {
       if ($.fn.dataTable.isDataTable('#spTable')) $('#spTable').DataTable().order(this.spTableSortOrder).draw();
@@ -2557,6 +2575,13 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
     // ลิงก์จากหน้าภาพรวม: ?quick=followup_overdue (ตัวกรองเลยนัดติดตาม) / ?sale= (Sale คนนั้น — role ที่เห็นทั้งทีมเท่านั้น) (2026-12-14)
     const linkParams = new URLSearchParams(window.location.search);
     if (linkParams.get('quick') === 'followup_overdue') this.spFollowupOverdueFilter = true;
+    // ?quick=stale / quote_confirmed / ?import=pending จากหน้าภาพรวม (2026-12-14 รอบ 2)
+    if (linkParams.get('quick') === 'quote_confirmed') this.spQuickFilter = 'quote_confirmed';
+    if (linkParams.get('quick') === 'stale') {
+      this.spQuickFilter = 'stale';
+      apiCall('GET', 'api/dashboard.php?action=stale_codes').then(res => { if (res.success) this.spStaleCodes = res.data.direct || []; });
+    }
+    if (linkParams.get('import') === 'pending') this.spImportFilter = 'pending';
     if (this.isSecretary && /^\d+$/.test(linkParams.get('sale') || '')) this.spFilter.assigned_to = linkParams.get('sale');
     this.loadDealTypes();
     this.loadContactRoles();
@@ -2630,7 +2655,13 @@ spForm: { id:null, project_code:'', source_type:'', title:'', client_name:'', ac
       if (['Deal Signed', 'Delivered', 'Lost'].includes(card.stage)) return false;
       return card.next_followup_date < new Date().toLocaleDateString('sv-SE');
     },
+    spMatchesQuick(card) {
+      if (this.spQuickFilter === 'stale') return this.spStaleCodes.includes(card.project_code);
+      if (this.spQuickFilter === 'quote_confirmed') return !!card.quote_confirmed_id && ['Interest', 'Send PI', 'Negotiating'].includes(card.stage);
+      return true;
+    },
     spMatchesSearch(card) {
+      if (!this.spMatchesQuick(card)) return false;
       if (this.spNoAccountFilter && !this.spIsNoAccount(card)) return false;
       if (this.spFollowupOverdueFilter && !this.spIsFollowupOverdue(card)) return false;
       if (this.spImportFilter === 'pending' && Number(card.import_pending) !== 1) return false;

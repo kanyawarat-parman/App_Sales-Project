@@ -5,6 +5,7 @@
    ============================================================ */
 const DashboardSalesadmin = {
   props: ['data'],
+  components: { DashboardActionCards },
   data() {
     const now = new Date();
     return {
@@ -18,6 +19,27 @@ const DashboardSalesadmin = {
     };
   },
   computed: {
+    // หน้าภาพรวมธุรการ = งานที่ต้องจัดการ ณ ตอนนี้ (Action dashboard รอบ 2 — ยืนยันจากผู้ใช้ 2026-12-14)
+    //   ย้ายออก: ประกาศทั้งหมด / ประกาศก่อนหน้า / หมดอายุยังไม่มอบหมาย (สถิติ ไม่ใช่งานที่ต้องทำ)
+    urgentCards() {
+      const d = this.data || {};
+      return [
+        { kind: 'bid', count: d.pending_decision ?? 0,     label: 'ประกาศวันนี้รอตัดสินใจ',      tone: 'red',
+          href: 'bid_decision.html?date=' + new Date().toLocaleDateString('sv-SE') },
+        { kind: 'bid', count: d.pending_action_count ?? 0, label: 'ค้างตัดสินใจ / ค้างมอบหมาย (ทุกวัน)', tone: 'amber',
+          href: 'announcements.html?pending_action=1' },
+        { kind: 'bid', count: d.sla_breach ?? 0,           label: 'งานเลยกำหนด SLA',             tone: 'red',
+          href: 'assignments.html?view=sla_over' },
+      ];
+    },
+    waitingCards() {
+      const d = this.data || {};
+      return [
+        { kind: 'bid',  count: d.unassigned_count ?? 0, label: 'รอมอบหมาย (ยังไม่ปิดรับ)',   href: 'announcements.html?unassigned=1' },
+        { kind: 'deal', count: d.quote_pending ?? 0,    label: 'คำขอใบเสนอราคารอออก',       href: 'quote-requests.html' },
+        { kind: 'both', count: d.erp_pending ?? 0,      label: 'ลูกค้ารอเปิดหน้าบัญชี ERP', href: 'accounts.html?tab=erp_pending' },
+      ];
+    },
     calMonthLabel() {
       return `${this.thMonths[this.calMonth]} ${this.calYear + 543}`;
     },
@@ -100,43 +122,8 @@ const DashboardSalesadmin = {
   },
   template: `
     <div>
-      <div class="grid gap-3.5 mb-5" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100">
-          <div class="text-3xl font-black leading-none mb-1 text-slate-700">{{ data.total_announcements ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">ประกาศทั้งหมด</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">🗂️</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100 cursor-pointer hover:ring-slate-300 transition-shadow"
-          @click="goToCompanyCalendar">
-          <div class="text-3xl font-black leading-none mb-1 text-slate-600">{{ data.previous_count ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">ประกาศก่อนหน้า</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">🗓️</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100">
-          <div class="text-3xl font-black leading-none mb-1 text-blue-700">{{ data.today_count }}</div>
-          <div class="text-xs text-slate-400 font-medium">ประกาศวันนี้</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">📢</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100 cursor-pointer hover:ring-amber-200 transition-shadow"
-          :class="(data.pending_action_count??0)>0 ? 'ring-amber-300' : ''"
-          @click="goToPendingAction">
-          <div class="text-3xl font-black leading-none mb-1" :class="(data.pending_action_count??0)>0 ? 'text-amber-600' : 'text-slate-300'">{{ data.pending_action_count ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">ค้าง Action ทั้งหมด</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">📌</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100"
-          :class="(data.unassigned_expired_count??0)>0 ? 'ring-red-300' : ''">
-          <div class="text-3xl font-black leading-none mb-1" :class="(data.unassigned_expired_count??0)>0 ? 'text-red-600' : 'text-slate-300'">{{ data.unassigned_expired_count ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">หมดอายุ ยังไม่มอบหมาย</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">⏰</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100"
-          :class="data.sla_breach>0 ? 'ring-red-300' : ''">
-          <div class="text-3xl font-black leading-none mb-1" :class="data.sla_breach>0 ? 'text-red-600' : 'text-slate-300'">{{ data.sla_breach }}</div>
-          <div class="text-xs text-slate-400 font-medium">SLA เกินกำหนด</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">⚠️</div>
-        </div>
-      </div>
+      <!-- ต้องจัดการด่วน + รอดำเนินการ — component กลาง shared/dashboard-action-cards.js (2026-12-14 รอบ 2) -->
+      <dashboard-action-cards :urgent="urgentCards" :waiting="waitingCards"></dashboard-action-cards>
 
       <!-- Calendar: ปฏิทินคัดกรองประกาศ — เหมือน company-calendar.html ทุกจุด (ยืนยันจากผู้ใช้ 2026-09-02) -->
       <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100">

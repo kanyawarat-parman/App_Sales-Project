@@ -121,11 +121,11 @@
         <div v-if="view==='list'" class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100 mb-4">
           <div class="px-4 py-3.5">
             <!-- มุมมองงานค้างสำเร็จรูปพร้อมตัวเลข (Saved List Views มาตรฐาน CRM — ยืนยันจากผู้ใช้ 2026-10-10) แทน dropdown สถานะ + ปุ่มกรองเดิม
-                 4 อันแรก = งานที่ต้องติดตาม (ตัวเลขแดงเมื่อมีงาน) / ตัวเลขนับตาม Sale ที่เลือก / กดแล้วรายการเปลี่ยนทันที — นิยามอยู่ที่ listViews -->
+                 5 อันแรก = งานที่ต้องติดตาม (ตัวเลขแดงเมื่อมีงาน — เพิ่ม "เลยกำหนด SLA" 2026-12-14) / ตัวเลขนับตาม Sale ที่เลือก / กดแล้วรายการเปลี่ยนทันที — นิยามอยู่ที่ listViews -->
             <div class="text-xs font-semibold text-slate-500 mb-1.5">งานที่ต้องติดตาม</div>
             <div class="flex flex-wrap items-center gap-2 mb-3.5">
               <template v-for="(v, i) in listViews" :key="v.key">
-                <span v-if="i === 4" class="w-px h-6 bg-slate-200 mx-1"></span>
+                <span v-if="i === 5" class="w-px h-6 bg-slate-200 mx-1"></span>
                 <button type="button" @click="filter.view = v.key"
                   class="inline-flex items-center gap-1.5 pl-3.5 pr-1.5 py-1.5 rounded-full text-sm font-semibold cursor-pointer transition-colors"
                   :class="filter.view === v.key ? 'border-2 border-teal-600 bg-teal-50 text-teal-800' : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-400'">
@@ -700,6 +700,8 @@ createApp({
         { key: 'closing',    label: 'ใกล้ / เลยวันปิดรับ',  attention: true, match: a => preSubmit.includes(a.status) && nearClose(a) },
         { key: 'awaiting',   label: 'รอประกาศผล',          attention: true, match: a => a.status === 'รอประกาศผล' },
         { key: 'won',        label: 'ชนะ รอส่งมอบ',        attention: true, match: a => a.status === 'ชนะการประมูล' },
+        // เลยกำหนด SLA เฉพาะงานที่ยังไม่จบ — นิยามเดียวกับกล่อง "งานเลยกำหนด SLA" หน้าภาพรวม (api/dashboard.php sla_breach) (2026-12-14)
+        { key: 'sla_over',   label: 'เลยกำหนด SLA',        attention: true, match: a => a.sla_status === 'เกิน' && [...preSubmit, 'รอประกาศผล'].includes(a.status) },
         { key: 'preparing',  label: 'กำลังเตรียมยื่น',      match: a => ['รับงาน/ศึกษา TOR', 'จัดเตรียมยื่นข้อเสนอ'].includes(a.status) },
         { key: 'closed',     label: 'ปิดแล้ว',             match: a => ['ส่งมอบแล้ว', 'แพ้การประมูล', 'ยกเลิก'].includes(a.status) },
         { key: 'all',        label: 'ทั้งหมด',             match: () => true },
@@ -779,6 +781,9 @@ createApp({
       }
     } catch { window.location.href = 'login.html'; return; }
     this.authReady = true;
+    // ?view= จากหน้าภาพรวม (เช่น sla_over) → เปิดมุมมองนั้น (2026-12-14)
+    const linkView = new URLSearchParams(window.location.search).get('view');
+    if (this.listViews.some(v => v.key === linkView)) this.filter.view = linkView;
     this.loadAssignments();
     if (this.isSecretary) this.loadSales();
     this.openDetailFromLink('assign-detail');   // ลิงก์ ?code= จาก LINE / กระดิ่ง → เปิดรายละเอียดงานนั้น (2026-10-10)

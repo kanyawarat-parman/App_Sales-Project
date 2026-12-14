@@ -377,6 +377,11 @@
               <button type="button" @click="importFilter = importFilter === 'pending' ? '' : 'pending'" class="inline-flex items-center gap-1 px-3.5 py-2 text-sm font-semibold border-0 cursor-pointer border-l border-amber-300"
                 :class="importFilter === 'pending' ? 'bg-amber-500 text-white' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'">ยังไม่ตรวจ ({{ importPendingCount }})</button>
             </div>
+            <!-- งานที่ไม่อัปเดตเกิน 14 วัน — เปิดจากหน้าภาพรวม (?quick=stale) ขึ้นเฉพาะตอนเปิดอยู่ กด ✕ = ยกเลิก (2026-12-14 รอบ 2) -->
+            <button v-if="staleFilter" type="button" @click="staleFilter = false"
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer shrink-0 bg-teal-700 text-white">
+              ไม่อัปเดตเกิน 14 วัน ({{ staleCount }}) <span aria-hidden="true">✕</span>
+            </button>
             <!-- งานเลยกำหนด SLA ที่ยังไม่จบ — กดจากหน้าภาพรวม (?sla=over) จะเปิดตัวกรองนี้ให้ / กดซ้ำ = ยกเลิก (2026-12-14) -->
             <button v-if="slaOverCount || slaOverFilter" type="button" @click="slaOverFilter = !slaOverFilter"
               class="inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-sm font-semibold border-0 cursor-pointer ring-1 ring-red-300 shrink-0"
@@ -1505,6 +1510,8 @@ createApp({
       docs: null,
       docsLoading: false,
       kanban: {},
+      staleFilter: false,         // ตัวกรอง "ไม่อัปเดตเกิน 14 วัน" — เปิดจากหน้าภาพรวม ?quick=stale (2026-12-14 รอบ 2)
+      staleCodes: [],             // รหัสงานจาก api/dashboard.php?action=stale_codes (สูตรเดียวกับรายงานรายสัปดาห์ ข้อ 4)
       slaOverFilter: false,       // ตัวกรอง "เลยกำหนด SLA" เฉพาะงานที่ยังไม่จบ — เปิดจากหน้าภาพรวม ?sla=over (2026-12-14)
       importFilter: '',           // ตัวกรองข้อมูลย้อนหลัง: '' = ไม่กรอง / 'all' = นำเข้าทั้งหมด / 'pending' = ยังไม่ตรวจ (2026-10-01)
       stats: {},
@@ -1565,6 +1572,9 @@ createApp({
     slaOverFilter() {
       if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().draw();
     },
+    staleFilter() {
+      if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().draw();
+    },
     // เรียงตาม — มุมมอง Kanban/การ์ด reactive อยู่แล้วผ่าน computed แต่ตาราง DataTables ต้องสั่ง order() เองเพราะไม่ reactive (ยืนยันจากผู้ใช้ 2026-09-20)
     sortBy() {
       if ($.fn.dataTable.isDataTable('#bidPipelineTable')) $('#bidPipelineTable').DataTable().order(this.tableSortOrder).draw();
@@ -1578,6 +1588,9 @@ createApp({
     // จำนวนงานย้อนหลังที่นำเข้าทั้งหมด ทุกสถานะ (ปุ่ม "ข้อมูลย้อนหลังทั้งหมด")
     importAllCount() {
       return Object.values(this.kanban || {}).flat().filter(c => c && Number(c.is_import) === 1).length;
+    },
+    staleCount() {
+      return Object.values(this.kanban || {}).flat().filter(c => c && this.staleCodes.includes(c.project_code)).length;
     },
     slaOverCount() {
       return Object.values(this.kanban || {}).flat().filter(c => c && this.isSlaOver(c)).length;
@@ -1825,6 +1838,11 @@ createApp({
     // ลิงก์จากหน้าภาพรวม: ?sla=over (เลยกำหนด SLA) / ?status= (แท็บสถานะ) / ?sale= (Sale คนนั้น — role ที่เห็นทั้งทีม) (2026-12-14)
     const linkParams = new URLSearchParams(window.location.search);
     if (linkParams.get('sla') === 'over') this.slaOverFilter = true;
+    if (linkParams.get('import') === 'pending') this.importFilter = 'pending';
+    if (linkParams.get('quick') === 'stale') {
+      this.staleFilter = true;
+      apiCall('GET', 'api/dashboard.php?action=stale_codes').then(res => { if (res.success) this.staleCodes = res.data.bid || []; });
+    }
     if (STAGES.some(st => st.key === linkParams.get('status'))) this.activeStatusTab = linkParams.get('status');
     if (this.isManager && /^\d+$/.test(linkParams.get('sale') || '')) this.filter.assigned_to = linkParams.get('sale');
     this.loadWinLossMasters();
@@ -2329,6 +2347,7 @@ createApp({
       return card.sla_status === 'เกิน' && ['รอดำเนินการ', 'รับงาน/ศึกษา TOR', 'จัดเตรียมยื่นข้อเสนอ', 'รอประกาศผล'].includes(card.status);
     },
     matchesSearch(card) {
+      if (this.staleFilter && !this.staleCodes.includes(card.project_code)) return false;
       if (this.slaOverFilter && !this.isSlaOver(card)) return false;
       if (this.importFilter === 'pending' && Number(card.import_pending) !== 1) return false;
       if (this.importFilter === 'all' && Number(card.is_import) !== 1) return false;

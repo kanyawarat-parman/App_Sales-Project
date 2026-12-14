@@ -16,18 +16,28 @@ const DEAL_HYGIENE_OPEN_STAGES = ['Interest', 'Send PI', 'Negotiating', 'รอ�
 
 // คืน [user_id => จำนวนดีลที่ไม่อัปเดตเกิน DEAL_HYGIENE_STALE_DAYS วัน]
 function staleDealCountsByOwner(PDO $db): array {
+    $out = [];
+    foreach (staleDeals($db) as $d) $out[$d['assigned_to']] = ($out[$d['assigned_to']] ?? 0) + 1;
+    return $out;
+}
+
+// คืนรายการดีลที่ไม่อัปเดตเกิน DEAL_HYGIENE_STALE_DAYS วัน: [{project_code, source_type, assigned_to}]
+//   ใช้ทั้งตัวเลขหน้าภาพรวม และตัวกรอง ?quick=stale ในหน้างานขายตรง / งานประมูล (2026-12-14 รอบ 2) — จึงตรงกันเสมอ
+//   $ownerId = จำกัดเฉพาะดีลของผู้ใช้คนนั้น (Sale)
+function staleDeals(PDO $db, ?int $ownerId = null): array {
     $open = "'" . implode("','", DEAL_HYGIENE_OPEN_STAGES) . "'";
     $own  = 'h.pipeline_item_id = pi.id AND h.changed_by = pi.assigned_to AND h.old_stage IS NOT NULL';
     $logSince = $db->query("SELECT MIN(changed_at) FROM pipeline_item_history WHERE note LIKE 'แก้ไขข้อมูลดีล:%' OR note LIKE 'แก้ไขข้อมูลงาน:%'")->fetchColumn();
     $st = $db->prepare("
-        SELECT pi.assigned_to, pi.created_at,
+        SELECT pi.project_code, pi.source_type, pi.assigned_to, pi.created_at,
                (SELECT MAX(h.changed_at) FROM pipeline_item_history h WHERE $own) AS last_history,
                IF(pi.updated_by = pi.assigned_to AND pi.updated_at > pi.created_at + INTERVAL 1 MINUTE AND pi.updated_at < ?, pi.updated_at, NULL) AS last_form
         FROM pipeline_items pi
         WHERE pi.stage IN ($open)
           AND NOT (pi.stage = 'Send PI' AND EXISTS (SELECT 1 FROM quotation_import_log q WHERE q.pipeline_item_id = pi.id AND q.reviewed_at IS NULL))
+          " . ($ownerId !== null ? 'AND pi.assigned_to = ?' : '') . "
     ");
-    $st->execute([$logSince ?: '9999-12-31 00:00:00']);
+    $st->execute($ownerId !== null ? [$logSince ?: '9999-12-31 00:00:00', $ownerId] : [$logSince ?: '9999-12-31 00:00:00']);
     $now = time();
     $out = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $d) {
@@ -35,8 +45,7 @@ function staleDealCountsByOwner(PDO $db): array {
         $lastTouch  = $lastUpdate !== '' ? $lastUpdate : $d['created_at'];
         $daysIdle   = (int)floor(($now - strtotime($lastTouch)) / 86400);
         if ($daysIdle > DEAL_HYGIENE_STALE_DAYS) {
-            $uid = (int)$d['assigned_to'];
-            $out[$uid] = ($out[$uid] ?? 0) + 1;
+            $out[] = ['project_code' => $d['project_code'], 'source_type' => $d['source_type'], 'assigned_to' => (int)$d['assigned_to']];
         }
     }
     return $out;

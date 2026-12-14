@@ -10,6 +10,7 @@
    ============================================================ */
 const DashboardManager = {
   props: ['data', 'role'],
+  components: { DashboardActionCards },
   computed: {
     // หน้าคัดกรอง / มอบหมายประกาศ (bid_decision, announcements) เข้าได้เฉพาะธุรการ / admin
     //   หัวหน้า / ผู้บริหารเห็นตัวเลขอย่างเดียว (กล่องไม่มีลิงก์ + ป้าย "งานธุรการ") — ทดสอบแล้ว announcements.html ส่ง viewer กลับหน้าภาพรวม
@@ -39,51 +40,11 @@ const DashboardManager = {
     ...SharedMethods,
     bidHref(params) { return 'bid-pipeline.html?' + new URLSearchParams(params).toString(); },
     dealHref(params) { return 'sales-pipeline.html?' + new URLSearchParams(params).toString(); },
-    kindLabel(kind) { return kind === 'bid' ? 'งานประมูล' : kind === 'deal' ? 'งานขายตรง' : 'ประมูล + ขายตรง'; },
-    kindClass(kind) {
-      if (kind === 'bid')  return 'bg-purple-50 text-purple-700';
-      if (kind === 'deal') return 'bg-cyan-50 text-cyan-800';
-      return 'bg-slate-100 text-slate-600';
-    },
-    countClass(card) {
-      if (!card.count) return 'text-slate-300';
-      if (card.tone === 'red')   return 'text-red-600';
-      if (card.tone === 'amber') return 'text-amber-600';
-      return 'text-slate-800';
-    },
   },
   template: `
     <div>
-      <!-- ต้องจัดการด่วน -->
-      <div class="flex items-baseline gap-2 mb-2.5 flex-wrap">
-        <h2 class="text-lg font-bold text-slate-800">ต้องจัดการด่วน</h2>
-        <span class="text-sm text-slate-500">ณ ตอนนี้ · กดกล่องเพื่อเปิดรายการ</span>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-        <a v-for="c in urgentCards" :key="c.label" :href="c.href"
-          class="block bg-white rounded-2xl p-4 ring-1 no-underline hover:shadow-md transition-shadow"
-          :class="c.count && c.tone === 'red' ? 'ring-red-300' : c.count && c.tone === 'amber' ? 'ring-amber-300' : 'ring-slate-200'">
-          <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full" :class="kindClass(c.kind)">{{ kindLabel(c.kind) }}</span>
-          <div class="text-4xl font-black leading-none mt-2" :class="countClass(c)">{{ c.count }}</div>
-          <div class="text-base font-semibold text-slate-700 mt-1.5">{{ c.label }}</div>
-          <div class="text-sm font-semibold text-teal-700 mt-2">ดูรายการ →</div>
-        </a>
-      </div>
-
-      <!-- รอดำเนินการ -->
-      <div class="flex items-baseline gap-2 mb-2.5 flex-wrap">
-        <h2 class="text-lg font-bold text-slate-800">รอดำเนินการ</h2>
-        <span class="text-sm text-slate-500">ณ ตอนนี้</span>
-      </div>
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        <component :is="c.href ? 'a' : 'div'" v-for="c in waitingCards" :key="c.label" :href="c.href || undefined"
-          class="block bg-white rounded-2xl p-4 ring-1 ring-slate-200 no-underline" :class="c.href ? 'hover:shadow-md transition-shadow' : ''">
-          <span class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full" :class="kindClass(c.kind)">{{ kindLabel(c.kind) }}</span>
-          <div class="text-3xl font-black leading-none mt-2" :class="c.count ? 'text-slate-800' : 'text-slate-300'">{{ c.count }}</div>
-          <div class="text-sm font-semibold text-slate-600 mt-1.5">{{ c.label }}</div>
-          <div v-if="!c.href && c.adminOnly" class="text-xs text-slate-400 mt-1">งานธุรการ · ดูอย่างเดียว</div>
-        </component>
-      </div>
+      <!-- ต้องจัดการด่วน + รอดำเนินการ — component กลาง shared/dashboard-action-cards.js (ใช้ร่วมทุก role) -->
+      <dashboard-action-cards :urgent="urgentCards" :waiting="waitingCards"></dashboard-action-cards>
 
       <!-- ต้องตามใคร -->
       <div class="bg-white rounded-2xl ring-1 ring-slate-200 mb-6">

@@ -4,11 +4,22 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../includes/deal_hygiene_helper.php';   // staleDealCountsByOwner() — ตัวเดียวกับรายงานรายสัปดาห์ ข้อ 4 (2026-12-14)
+require_once __DIR__ . '/../includes/erp_pending_helper.php';    // listErpPending() — กล่องลูกค้ารอเปิดหน้าบัญชี ERP ของธุรการ (2026-12-14 รอบ 2)
 
 $user  = requireAuth();
 $db    = (new Database())->getConnection();
 $today = date('Y-m-d');
 $data  = [];
+
+// ?action=stale_codes — รหัสดีลที่ไม่อัปเดตเกิน 14 วัน ให้ตัวกรอง ?quick=stale ในหน้างานขายตรง / งานประมูล (2026-12-14 รอบ 2)
+//   Sale = เฉพาะดีลตัวเอง / role อื่น = ทั้งทีม — แยก direct (ขายตรง) / bid (คู่งานประมูล)
+if (($_GET['action'] ?? '') === 'stale_codes') {
+    $codes = ['direct' => [], 'bid' => []];
+    foreach (staleDeals($db, $user['role'] === 'sale' ? (int)$user['id'] : null) as $d) {
+        $codes[$d['source_type'] === 'ebidding' ? 'bid' : 'direct'][] = $d['project_code'];
+    }
+    jsonResponse(true, $codes);
+}
 
 // ประกาศวันนี้
 $stmt = $db->prepare('SELECT COUNT(*) FROM announcements WHERE announce_date = ?');
@@ -160,6 +171,40 @@ if ($user['role'] === 'sale') {
     ");
     $stmt->execute([$user['id']]);
     $data['upcoming'] = $stmt->fetchAll();
+
+    // ===== หน้าภาพรวม Sale = งานของฉันที่ต้องจัดการ ณ ตอนนี้ (Action dashboard รอบ 2 — ยืนยันจากผู้ใช้ 2026-12-14) =====
+    // ดีลเลยวันนัดติดตาม — เงื่อนไขเดียวกับป้ายในหน้างานขายตรง (computePipelineStats)
+    $stmt = $db->prepare("SELECT COUNT(*) FROM pipeline_items
+                          WHERE assigned_to = ? AND source_type <> 'ebidding' AND stage NOT IN ('Deal Signed','Delivered','Lost')
+                            AND next_followup_date IS NOT NULL AND next_followup_date < ?");
+    $stmt->execute([$user['id'], $today]);
+    $data['followup_overdue'] = (int)$stmt->fetchColumn();
+
+    // ดีลไม่อัปเดตเกิน 14 วัน — นิยามเดียวกับรายงานรายสัปดาห์ ข้อ 4 แยกขายตรง / งานประมูล
+    $data['stale_days']   = DEAL_HYGIENE_STALE_DAYS;
+    $data['stale_direct'] = 0;
+    $data['stale_bid']    = 0;
+    foreach (staleDeals($db, (int)$user['id']) as $d) {
+        if ($d['source_type'] === 'ebidding') $data['stale_bid']++; else $data['stale_direct']++;
+    }
+
+    // ลูกค้ายืนยันใบเสนอราคาแล้วแต่ดีลยังไม่ปิด — เงื่อนไขเดียวกับป้ายการ์ด "ลูกค้ายืนยันใบ … แล้ว — กดปิดดีล"
+    $stmt = $db->prepare("SELECT COUNT(*) FROM pipeline_items pi
+                          WHERE pi.assigned_to = ? AND pi.stage IN ('Interest','Send PI','Negotiating')
+                            AND EXISTS (SELECT 1 FROM quote_requests qr WHERE qr.pipeline_item_id = pi.id AND qr.confirmed_at IS NOT NULL)");
+    $stmt->execute([$user['id']]);
+    $data['quote_confirmed'] = (int)$stmt->fetchColumn();
+
+    // ข้อมูลย้อนหลังที่ยังไม่ตรวจ — เงื่อนไขเดียวกับป้าย import_pending (ขายตรงยังอยู่ Send PI / งานประมูลยังชนะการประมูล)
+    $stmt = $db->prepare("SELECT COUNT(*) FROM pipeline_items pi
+                          WHERE pi.assigned_to = ? AND pi.stage = 'Send PI'
+                            AND EXISTS (SELECT 1 FROM quotation_import_log q WHERE q.pipeline_item_id = pi.id AND q.reviewed_at IS NULL)");
+    $stmt->execute([$user['id']]);
+    $data['import_pending_direct'] = (int)$stmt->fetchColumn();
+    $stmt = $db->prepare("SELECT COUNT(DISTINCT pa.id) FROM project_assignments pa JOIN quotation_import_log q ON q.project_assignment_id = pa.id
+                          WHERE pa.assigned_to = ? AND pa.status = 'ชนะการประมูล' AND q.reviewed_at IS NULL");
+    $stmt->execute([$user['id']]);
+    $data['import_pending_bid'] = (int)$stmt->fetchColumn();
 }
 
 // ===== Manager / Admin specific =====
@@ -260,6 +305,12 @@ if (in_array($user['role'], ['salesadmin', 'admin'])) {
            OR (a.bid_decision = 'เข้าประมูล'
                AND NOT EXISTS (SELECT 1 FROM project_assignments pa WHERE pa.announcement_id = a.id))
     ")->fetchColumn();
+
+    // หน้าภาพรวมธุรการ (Action dashboard รอบ 2 — 2026-12-14): คำขอใบเสนอราคารอออก + ลูกค้ารอเปิดหน้าบัญชี ERP
+    if (!isset($data['quote_pending'])) {
+        $data['quote_pending'] = (int)$db->query("SELECT COUNT(*) FROM quote_requests WHERE status IN ('pending','accepted')")->fetchColumn();
+    }
+    $data['erp_pending'] = count(listErpPending($db, $user));   // จำนวนเดียวกับแท็บ "รอเปิดหน้าบัญชี" ในหน้าลูกค้า
 }
 
 jsonResponse(true, $data);

@@ -4,6 +4,7 @@
    ============================================================ */
 const DashboardSale = {
   props: ['data'],
+  components: { DashboardActionCards },
   data() {
     const now = new Date();
     return {
@@ -18,6 +19,35 @@ const DashboardSale = {
     };
   },
   computed: {
+    // หน้าภาพรวม Sale = งานของฉันที่ต้องจัดการ ณ ตอนนี้ (Action dashboard รอบ 2 — ยืนยันจากผู้ใช้ 2026-12-14)
+    //   ย้ายออก: จำนวนงานทั้งหมด / กล่องมูลค่างาน (ดูที่หน้างานประมูล / งานขายตรง)
+    urgentCards() {
+      const d = this.data || {};
+      const staleDirect = d.stale_direct ?? 0, staleBid = d.stale_bid ?? 0;
+      return [
+        { kind: 'bid',  count: d.sla_breach ?? 0,       label: 'งานประมูลเลยกำหนด SLA', tone: 'red',   href: 'bid-pipeline.html?sla=over' },
+        { kind: 'deal', count: d.followup_overdue ?? 0, label: 'ดีลเลยวันนัดติดตาม',    tone: 'red',   href: 'sales-pipeline.html?quick=followup_overdue' },
+        { kind: 'both', count: staleDirect + staleBid,  label: `ไม่อัปเดตเกิน ${d.stale_days ?? 14} วัน`, tone: 'amber', href: null,
+          parts: [
+            { label: 'งานขายตรง', count: staleDirect, href: 'sales-pipeline.html?quick=stale' },
+            { label: 'งานประมูล', count: staleBid,    href: 'bid-pipeline.html?quick=stale' },
+          ] },
+      ];
+    },
+    waitingCards() {
+      const d = this.data || {};
+      const impDirect = d.import_pending_direct ?? 0, impBid = d.import_pending_bid ?? 0;
+      return [
+        { kind: 'bid',  count: d.status_counts?.['รอดำเนินการ'] ?? 0, label: 'งานใหม่ รอกดรับงาน', href: 'bid-pipeline.html?status=' + encodeURIComponent('รอดำเนินการ') },
+        { kind: 'bid',  count: d.status_counts?.['รอประกาศผล'] ?? 0,  label: 'รอประกาศผล',         href: 'bid-pipeline.html?status=' + encodeURIComponent('รอประกาศผล') },
+        { kind: 'deal', count: d.quote_confirmed ?? 0, label: 'ลูกค้ายืนยันใบแล้ว — รอปิดดีล', href: 'sales-pipeline.html?quick=quote_confirmed' },
+        { kind: 'both', count: impDirect + impBid,     label: 'ข้อมูลย้อนหลังที่ยังไม่ตรวจ', href: null,
+          parts: [
+            { label: 'ขายตรง', count: impDirect, href: 'sales-pipeline.html?import=pending' },
+            { label: 'ประมูล', count: impBid,    href: 'bid-pipeline.html?import=pending' },
+          ] },
+      ];
+    },
     totalAssign() {
       const sc = this.data?.status_counts;
       if (!sc) return 0;
@@ -116,38 +146,11 @@ const DashboardSale = {
   },
   template: `
     <div>
-      <div class="grid gap-3.5 mb-4" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100 cursor-pointer hover:ring-teal-200 transition-shadow"
-          @click="viewAssignment()">
-          <div class="text-3xl font-black leading-none mb-1 text-teal-700">{{ totalAssign }}</div>
-          <div class="text-xs text-slate-400 font-medium">งานที่รับมอบหมายทั้งหมด</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">📥</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100">
-          <div class="text-3xl font-black leading-none mb-1 text-blue-700">{{ data.active_count }}</div>
-          <div class="text-xs text-slate-400 font-medium">งานกำลังดำเนินการ</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">⚙️</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100">
-          <div class="text-3xl font-black leading-none mb-1 text-amber-600">{{ data.status_counts?.['รอดำเนินการ'] ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">รอดำเนินการ</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">📋</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100">
-          <div class="text-3xl font-black leading-none mb-1 text-purple-700">{{ data.status_counts?.['รอประกาศผล'] ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">รอประกาศผล</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">📤</div>
-        </div>
-        <div class="relative overflow-hidden bg-white rounded-xl p-4 shadow-sm ring-1 ring-slate-100"
-          :class="(data.urgent_count??0)>0 ? 'ring-red-300' : ''">
-          <div class="text-3xl font-black leading-none mb-1 text-red-600">{{ data.urgent_count ?? 0 }}</div>
-          <div class="text-xs text-slate-400 font-medium">เร่งด่วน / SLA เกิน</div>
-          <div class="absolute -right-2 -bottom-2 text-5xl opacity-10 select-none">⚠️</div>
-        </div>
-      </div>
+      <!-- ต้องจัดการด่วน + รอดำเนินการ — component กลาง shared/dashboard-action-cards.js (2026-12-14 รอบ 2) -->
+      <dashboard-action-cards :urgent="urgentCards" :waiting="waitingCards"></dashboard-action-cards>
 
-      <!-- Upcoming + Value -->
-      <div class="grid grid-cols-1 md:grid-cols-[1.6fr_1fr] gap-3.5 mb-4">
+      <!-- งานใกล้ครบกำหนด (กล่องมูลค่างานย้ายออก 2026-12-14 — ดูที่หน้างานประมูล / งานขายตรง) -->
+      <div class="mb-4">
         <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100">
           <div class="flex items-center justify-between px-5 py-4 border-b border-slate-100 font-bold text-slate-700">
             <span class="flex items-center gap-1.5">
@@ -172,20 +175,6 @@ const DashboardSale = {
                 {{ item.sla_status==='เกิน' ? 'เกินแล้ว' : item.sla_status==='ใกล้ถึง' ? 'ใกล้ถึง' : 'ปกติ' }}
               </span>
               <div class="text-xs text-slate-400 shrink-0">{{ item.close_date }}</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-100">
-          <div class="flex items-center gap-1.5 px-5 py-4 border-b border-slate-100 font-bold text-slate-700">
-            <svg class="w-4 h-4 text-slate-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 15l4-6 3 3 4-7"/></svg>
-            มูลค่างาน
-          </div>
-          <div class="px-5 py-2">
-            <div v-for="row in saleValueRows" :key="row.field"
-              class="flex justify-between items-baseline py-2.5 border-b border-slate-50 text-sm last:border-0">
-              <span class="text-slate-500">{{ row.label }}</span>
-              <span class="font-bold" :style="{color:row.color}">{{ formatPrice(data.value_summary?.[row.field]) }}</span>
             </div>
           </div>
         </div>
