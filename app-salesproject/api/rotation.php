@@ -84,38 +84,10 @@ function generateYear(PDO $db, array $user): void {
     $sourceType = trim($body['source_type'] ?? '') ?: 'egp';
     if ($year < 2000 || $year > 2100) jsonResponse(false, null, 'ปีไม่ถูกต้อง', 400);
 
-    [$startDate, $idsStr, , ] = loadRotationSettings($db, $sourceType);
-    if (!$startDate || !$idsStr) jsonResponse(false, null, 'กรุณาตั้งค่าเวร (วันเริ่มต้น/รายชื่อ) ในหน้าตั้งค่าก่อน', 400);
-
-    [$workDays, $holidays] = loadWorkConfig($db, $sourceType);
-    $ids = array_map('intval', explode(',', $idsStr));
-    $n   = count($ids);
-
-    $stmt = $db->prepare("
-        INSERT INTO duty_calendar (duty_date, source_type, user_id, is_manual, created_by, updated_by) VALUES (?, ?, ?, 0, ?, ?)
-        ON DUPLICATE KEY UPDATE
-            -- เปลี่ยนผู้แก้ไขเฉพาะวันที่คนเข้าเวรเปลี่ยนจริง (วันที่แก้มือไว้ is_manual=1 ไม่ถูกทับอยู่แล้ว)
-            -- updated_by ต้องอยู่ก่อน user_id เพราะ MySQL ทำจากซ้ายไปขวา (กฎการสร้าง Database ข้อ 1 — 2026-09-26)
-            updated_by = IF(is_manual = 0 AND NOT (user_id <=> VALUES(user_id)), VALUES(updated_by), updated_by),
-            user_id    = IF(is_manual = 0, VALUES(user_id), user_id)
-    ");
-
-    $cur   = new DateTime("{$year}-01-01");
-    $end   = new DateTime(($year + 1) . '-01-01');
-    $count = 0;
-    while ($cur < $end) {
-        $dateStr = $cur->format('Y-m-d');
-        $dow     = (int)$cur->format('N');
-        if (in_array($dow, $workDays) && !in_array($dateStr, $holidays)) {
-            $idx = workdayIndex($startDate, $dateStr, $workDays, $holidays);
-            if ($idx >= 0) {
-                $baseSlot = $idx % $n;
-                $stmt->execute([$dateStr, $sourceType, $ids[$baseSlot], $user['id'], $user['id']]);
-                $count++;
-            }
-        }
-        $cur->modify('+1 day');
-    }
+    // สูตรคำนวณอยู่ที่ rebuildAutoDuty() (includes/rotation_helper.php) ใช้ร่วมกับการเลื่อนเวรตอนเพิ่ม/ลบวันหยุด (2026-12-09)
+    $result = rebuildAutoDuty($db, $sourceType, "{$year}-01-01", "{$year}-12-31", (int)$user['id']);
+    if ($result === null) jsonResponse(false, null, 'กรุณาตั้งค่าเวร (วันเริ่มต้น/รายชื่อ) ในหน้าตั้งค่าก่อน', 400);
+    $count = $result['generated'];
 
     jsonResponse(true, ['generated' => $count], 'สร้างเวรทั้งปี ' . ($year + 543) . " สำเร็จ {$count} วัน");
 }

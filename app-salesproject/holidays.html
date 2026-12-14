@@ -346,8 +346,9 @@ createApp({
 
         this.saving = true;
         // ถ้าเปลี่ยนวันที่ ต้องลบแถวเดิมก่อน เพราะวันที่เป็นส่วนหนึ่งของ unique key (calendar_id + holiday_date) ไม่ใช่แค่ update ชื่อ
+        let delRes = null;
         if (row.date !== this.holidayForm.originalDate) {
-          await apiCall('POST', 'api/holidays.php?action=delete', { id: row.id });
+          delRes = await apiCall('POST', 'api/holidays.php?action=delete', { id: row.id });
         }
         const res = await apiCall('POST', 'api/holidays.php?action=add', {
           calendar_id: this.holidayForm.calendarId, holiday_date: row.date, name: row.name.trim(),
@@ -356,7 +357,7 @@ createApp({
         if (res.success) {
           this.closeModal();
           await this.loadHolidays();
-          await this.showAlert('บันทึกวันหยุดเรียบร้อย', 'success');
+          await this.showAlert(['บันทึกวันหยุดเรียบร้อย', this.dutyShiftNote(delRes, res)].filter(Boolean).join(' — '), 'success');
         } else {
           await this.showAlert(res.message, 'error');
         }
@@ -380,13 +381,18 @@ createApp({
       }
     },
 
+    // ข้อความ "เวรเลื่อนอัตโนมัติ …" จาก API (เพิ่ม/ลบวันหยุดแล้วเวรเลื่อนเอง — 2026-12-09) รวมหลายคำตอบ เช่น แก้วันที่ = ลบ + เพิ่ม
+    dutyShiftNote(...responses) {
+      return responses.map(r => r?.data?.duty_shift?.message || '').filter(Boolean).join(' / ');
+    },
+
     async deleteHoliday(h) {
       const ok = await this.showConfirm('ลบวันหยุด?', `ลบ "${h.name}" ของ${h.calendar_name} (${this.formatThaiDate(h.holiday_date)}) ใช่ไหม?`, 'ลบ');
       if (!ok) return;
       const res = await apiCall('POST', 'api/holidays.php?action=delete', { id: h.id });
       if (res.success) {
         await this.loadHolidays();
-        await this.showAlert('ลบวันหยุดเรียบร้อย', 'success');
+        await this.showAlert(['ลบวันหยุดเรียบร้อย', this.dutyShiftNote(res)].filter(Boolean).join(' — '), 'success');
       } else {
         await this.showAlert(res.message, 'error');
       }

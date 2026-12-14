@@ -192,8 +192,7 @@
                   <div class="min-w-0 flex-1">
                     <div class="text-sm text-slate-800 leading-snug [overflow-wrap:anywhere]">{{ it.client_name || it.title }}</div>
                     <div class="text-xs text-slate-500 leading-snug [overflow-wrap:anywhere]">
-                      <a v-if="!publicMode" :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
-                      <span v-else class="font-mono text-purple-700">{{ it.project_code }}</span>
+                      <a :href="dealHref(it)" class="font-mono text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-900">{{ it.project_code }}</a>
                       · {{ shortDateThai(it.event_at) }}<template v-if="it.client_name && it.title"> · {{ shortTitle(it.title) }}</template>
                       <span v-if="it.is_import" class="ml-1 rounded px-1.5 py-0.5 bg-slate-100 text-slate-600 font-semibold">ข้อมูลย้อนหลัง</span>
                     </div>
@@ -318,8 +317,7 @@
                     <div class="min-w-0 flex-1">
                       <div class="text-sm text-slate-800 leading-snug [overflow-wrap:anywhere]">{{ it.client_name || it.title }} <span class="text-slate-500">· {{ it.stage }}</span></div>
                       <div class="text-xs text-slate-500">
-                        <a v-if="!publicMode" :href="dealLink(it)" class="font-mono text-purple-700 hover:underline">{{ it.project_code }}</a>
-                        <span v-else class="font-mono text-purple-700">{{ it.project_code }}</span>
+                        <a :href="dealHref(it)" class="font-mono text-purple-700 underline decoration-purple-300 underline-offset-2 hover:text-purple-900">{{ it.project_code }}</a>
                         · สร้าง {{ shortDateThai(it.created_at) }}<template v-if="it.last_update"> · อัปเดตล่าสุด {{ shortDateThai(it.last_update) }}</template>
                       </div>
                     </div>
@@ -832,6 +830,9 @@ createApp({
     shortTitle(title) { return title.length > 70 ? title.slice(0, 70) + '…' : title; },
     // เปิดงานนั้นในหน้าทำงาน (ลิงก์ ?code= เปิดรายละเอียดทันที)
     dealLink(it) { return (it.source_type === 'ebidding' ? 'bid-pipeline.html' : 'sales-pipeline.html') + '?code=' + encodeURIComponent(it.project_code); },
+    // ลิงก์เลข PJ — เปิดจาก LINE แบบไม่ login (โหมดดูอย่างเดียว) ก็กดได้: ไปหน้า login ก่อน แล้วเปิดดีลนั้นให้ทันที
+    // (login อยู่แล้ว = login.html พาไปดีลเลย) — ดูใบเสนอราคาต่อในแท็บใบเสนอราคาของดีลได้ (ผู้ใช้สั่ง 2026-12-14)
+    dealHref(it) { return this.publicMode ? 'login.html?next=' + encodeURIComponent(this.dealLink(it)) : this.dealLink(it); },
     roleLabel(role) { return { salesadmin: 'ธุรการขาย', manager: 'ผู้จัดการ', admin: 'ผู้ดูแลระบบ', viewer: 'ผู้บริหาร' }[role] || role; },
   },
 }).mount('#app');

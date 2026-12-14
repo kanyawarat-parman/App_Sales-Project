@@ -301,6 +301,7 @@ createApp({
     async saveDay() {
       const { date, isHoliday, holidayName, userId, note } = this.editModal;
       this.saving = true;
+      let shiftNote = ''; // เพิ่ม/ลบวันหยุดแล้วเวรเลื่อนเอง — API บอกว่าเลื่อนกี่วัน (2026-12-09)
       try {
         if (isHoliday) {
           if (!holidayName.trim()) { await this.showAlert('กรุณาระบุชื่อวันหยุด', 'error'); this.saving = false; return; }
@@ -308,19 +309,21 @@ createApp({
           // ถ้าต้องการเพิ่มวันหยุดให้ปฏิทินอื่นด้วย ให้ไปที่หน้า "เพิ่มวันหยุด" แล้วเลือกปฏิทินนั้นแทน
           const dutyCal = this.calendarsList.find(c => c.code === this.dutyCalendarCode);
           if (dutyCal) {
-            await apiCall('POST', 'api/holidays.php?action=add', { calendar_id: dutyCal.id, holiday_date: date, name: holidayName.trim() });
+            const addRes = await apiCall('POST', 'api/holidays.php?action=add', { calendar_id: dutyCal.id, holiday_date: date, name: holidayName.trim() });
+            shiftNote = addRes?.data?.duty_shift?.message || '';
           }
           await apiCall('POST', 'api/rotation.php?action=set_day', { duty_date: date, source_type: this.sourceType, user_id: null, note: 'วันหยุด' });
         } else {
           const existingHolidayId = this.holidayIndex[date];
           if (existingHolidayId) {
-            await apiCall('POST', 'api/holidays.php?action=delete', { id: existingHolidayId });
+            const delRes = await apiCall('POST', 'api/holidays.php?action=delete', { id: existingHolidayId });
+            shiftNote = delRes?.data?.duty_shift?.message || '';
           }
           await apiCall('POST', 'api/rotation.php?action=set_day', { duty_date: date, source_type: this.sourceType, user_id: userId, note });
         }
         this.closeDay();
         await this.loadMonth();
-        await this.showAlert('บันทึกเรียบร้อย', 'success');
+        await this.showAlert(['บันทึกเรียบร้อย', shiftNote].filter(Boolean).join(' — '), 'success');
       } catch {
         await this.showAlert('เกิดข้อผิดพลาด', 'error');
       }

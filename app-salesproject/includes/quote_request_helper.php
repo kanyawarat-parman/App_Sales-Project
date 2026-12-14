@@ -116,12 +116,15 @@ function quoteRequestSelectSql(): string {
 
 /**
  * ลิงก์ดูใบอย่างเดียวสำหรับผู้บริหาร (role viewer — Signed URL ยืนยันจากผู้ใช้ 2026-11-03)
- * ผู้บริหารไม่มี user ในระบบใบเสนอราคา → แนบ &vt=วันหมดอายุ.ชื่อผู้ดู.ลายเซ็น ให้หน้าพิมพ์เปิดใบนั้นได้โดยไม่ต้อง login
+ * เพิ่มหัวหน้า (role manager) 2026-12-14 — คุณกฤตกดเลข QT จากรายงานกิจกรรมรายสัปดาห์ (LINE) แล้วเด้งไปหน้า login (ผู้ใช้สั่ง "แก้เลย")
+ *   role ที่ได้ลิงก์นี้อยู่ใน QUOTE_VIEW_LINK_ROLES / ระบบใบเสนอราคาตรวจแค่ลายเซ็น ไม่ดู role จึงไม่ต้องแก้ฝั่งนั้น
+ * ผู้บริหาร / หัวหน้าไม่มี user ในระบบใบเสนอราคา → แนบ &vt=วันหมดอายุ.ชื่อผู้ดู.ลายเซ็น ให้หน้าพิมพ์เปิดใบนั้นได้โดยไม่ต้อง login
  * ลายเซ็น = HMAC-SHA256 ของ "เลขใบ|Rev|วันหมดอายุ|ชื่อ" ด้วยกุญแจที่แตกจาก QUOTE_API_TOKEN (ค่าเดียวกับ SalesProjectApiToken ของระบบใบเสนอราคา)
  *   ไม่ต้องตั้งกุญแจเพิ่ม / ตัว token จริงไม่อยู่ในลิงก์ / แก้เลขใบหรือวันหมดอายุในลิงก์ = ลายเซ็นไม่ตรง เปิดไม่ได้
  * ตัวตรวจฝั่งระบบใบเสนอราคา: App_Code/clsQuoteViewLink.cs (สูตรต้องตรงกัน)
  */
 const QUOTE_VIEWER_LINK_DAYS = 7;
+const QUOTE_VIEW_LINK_ROLES  = ['viewer', 'manager']; // role ที่คลิกเลข QT แล้วเปิดแบบดูอย่างเดียว (ไม่ต้อง login ระบบใบเสนอราคา)
 
 function quoteViewerToken(string $quotationId, string $rev, string $viewerName): ?string {
     $apiToken = defined('QUOTE_API_TOKEN') ? trim(QUOTE_API_TOKEN) : '';
@@ -133,10 +136,10 @@ function quoteViewerToken(string $quotationId, string $rev, string $viewerName):
     return "{$exp}.{$name}.{$sig}";
 }
 
-// URL หน้าพิมพ์ของใบ — $rev = null คือฉบับปัจจุบัน / ผู้บริหาร (viewer) ได้ลิงก์ดูอย่างเดียวแนบ &vt=
+// URL หน้าพิมพ์ของใบ — $rev = null คือฉบับปัจจุบัน / ผู้บริหาร + หัวหน้า (QUOTE_VIEW_LINK_ROLES) ได้ลิงก์ดูอย่างเดียวแนบ &vt=
 function quoteViewUrl(string $base, string $quotationId, ?int $rev, ?array $user): string {
     $url = $base . 'print.html?quotationid=' . rawurlencode($quotationId) . ($rev !== null ? '&rev=' . $rev : '');
-    if (($user['role'] ?? '') === 'viewer') {
+    if (in_array($user['role'] ?? '', QUOTE_VIEW_LINK_ROLES, true)) {
         $vt = quoteViewerToken($quotationId, $rev !== null ? (string)$rev : '', (string)($user['full_name'] ?? $user['username'] ?? ''));
         if ($vt !== null) $url .= '&vt=' . rawurlencode($vt);
     }
@@ -147,7 +150,7 @@ function quoteViewUrl(string $base, string $quotationId, ?int $rev, ?array $user
  * ลิงก์เปิดดูใบ (quote_view_url) ให้แต่ละคำขอ — {QUOTATION_WEB_URL}print.html?quotationid=QT… (ผู้ใช้ยืนยัน 2026-10-14)
  * ทำลิงก์เฉพาะ Revision ล่าสุดของใบนั้น — หน้าพิมพ์แสดงได้แค่ฉบับปัจจุบัน กด Rev เก่าจะได้ใบผิดฉบับ
  * หน้าพิมพ์ต้อง login ระบบใบเสนอราคา (ยังไม่ login → ไปหน้า login แล้วกลับมาเปิดใบเดิม) / ไม่ได้ตั้ง QUOTATION_WEB_URL = ไม่มีลิงก์
- * $user = ผู้เปิดดู — ผู้บริหาร (viewer) ได้ลิงก์ดูอย่างเดียว (quoteViewUrl)
+ * $user = ผู้เปิดดู — ผู้บริหาร / หัวหน้า ได้ลิงก์ดูอย่างเดียว (quoteViewUrl)
  */
 function attachQuoteViewUrls(PDO $db, array $rows, ?array $user = null): array {
     $base = defined('QUOTATION_WEB_URL') ? trim(QUOTATION_WEB_URL) : '';

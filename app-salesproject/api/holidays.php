@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
+require_once __DIR__ . '/../includes/calendar_helper.php';
+require_once __DIR__ . '/../includes/rotation_helper.php';
 
 $user   = requireAuth();
 $db     = (new Database())->getConnection();
@@ -18,7 +20,7 @@ switch ($method) {
         switch ($action) {
             case 'add':      requireRole(['admin','salesadmin']); addCalendarHoliday($db, $user);      break;
             case 'bulk_add': requireRole(['admin','salesadmin']); bulkAddCalendarHolidays($db, $user);  break;
-            case 'delete':   requireRole(['admin','salesadmin']); deleteCalendarHoliday($db);           break;
+            case 'delete':   requireRole(['admin','salesadmin']); deleteCalendarHoliday($db, $user);    break;
             default: jsonResponse(false, null, 'Unknown action', 400);
         }
         break;
@@ -45,21 +47,8 @@ function listCalendarHolidays(PDO $db): void {
     jsonResponse(true, $stmt->fetchAll());
 }
 
-/** ลบเวรที่ระบบสร้างอัตโนมัติ (is_manual=0) ที่ตรงกับวันหยุดที่เพิ่งเพิ่ม/แก้ — กันเวรตกค้างจากตอนที่ยังไม่รู้จักวันหยุดนี้
-    (เช่น สร้างเวรทั้งปีไปก่อน แล้วมาเพิ่มวันหยุดทีหลัง วันนั้นจะมีทั้งชื่อวันหยุดและคนเวรค้างอยู่พร้อมกัน) ไม่แตะวันที่เคยสลับ/แก้มือไว้
-    (is_manual=1) เพราะนั่นคือการตัดสินใจของ salesadmin เอง ไม่ใช่ค่าที่คำนวณอัตโนมัติ */
-function clearAutoDutyForHoliday(PDO $db, int $calendarId, string $date): void {
-    $codeStmt = $db->prepare('SELECT code FROM calendars WHERE id = ?');
-    $codeStmt->execute([$calendarId]);
-    $code = $codeStmt->fetchColumn();
-    if (!$code) return;
-
-    $db->prepare("
-        DELETE dc FROM duty_calendar dc
-        JOIN announcement_sources s ON s.source_type = dc.source_type
-        WHERE s.calendar_code = ? AND dc.duty_date = ? AND dc.is_manual = 0
-    ")->execute([$code, $date]);
-}
+/* clearAutoDutyForHoliday() เดิม (ลบเวรอัตโนมัติเฉพาะวันหยุดนั้น วันถัดไปไม่เลื่อน) แทนด้วย reflowDutyForCalendar()
+   ใน includes/rotation_helper.php แล้ว (2026-12-09) — เพิ่ม/ลบวันหยุดแล้วเวรเลื่อนเองตั้งแต่วันนั้น */
 
 /** เพิ่ม/แก้ไขวันหยุด 1 วันของปฏิทินเดียว — วันหยุดผูกกับปฏิทินตรงๆ (UNIQUE calendar_id+holiday_date) ไม่กระทบปฏิทินอื่นเลยไม่ว่ากรณีใด */
 function addCalendarHoliday(PDO $db, array $user): void {
@@ -77,8 +66,8 @@ function addCalendarHoliday(PDO $db, array $user): void {
                        updated_by = IF(name <=> VALUES(name), updated_by, VALUES(updated_by)),
                        name       = VALUES(name)')
        ->execute([$calendarId, $date, $name, $user['id'], $user['id']]);
-    clearAutoDutyForHoliday($db, $calendarId, $date);
-    jsonResponse(true, null, 'เพิ่มวันหยุดเรียบร้อย');
+    $shift = reflowDutyForCalendar($db, $calendarId, $date, (int)$user['id']);
+    jsonResponse(true, ['duty_shift' => $shift], trim('เพิ่มวันหยุดเรียบร้อย ' . $shift['message']));
 }
 
 /** เพิ่มวันหยุดหลายรายการพร้อมกันให้ปฏิทินเดียว — รับ calendar_id + items เป็น [{holiday_date, name}, ...]
@@ -108,20 +97,30 @@ function bulkAddCalendarHolidays(PDO $db, array $user): void {
             continue;
         }
         $stmt->execute([$calendarId, $date, $name, $user['id'], $user['id']]);
-        clearAutoDutyForHoliday($db, $calendarId, $date);
+        $firstDate = isset($firstDate) && $firstDate < $date ? $firstDate : $date;
         $added++;
     }
 
+    // เวรเลื่อนครั้งเดียวตั้งแต่วันหยุดที่เร็วที่สุดในชุด (คำนวณถึงสิ้นปีอยู่แล้ว ครอบคลุมทุกวันในชุด)
+    $shift = isset($firstDate) ? reflowDutyForCalendar($db, $calendarId, $firstDate, (int)$user['id']) : ['days' => 0, 'message' => ''];
+
     $msg = "เพิ่มวันหยุดสำเร็จ {$added} รายการ";
     if ($skipped) $msg .= ' (ข้าม ' . count($skipped) . ' รายการที่รูปแบบไม่ถูกต้อง)';
-    jsonResponse(true, ['added' => $added, 'skipped' => $skipped], $msg);
+    if ($shift['message'] !== '') $msg .= ' ' . $shift['message'];
+    jsonResponse(true, ['added' => $added, 'skipped' => $skipped, 'duty_shift' => $shift], $msg);
 }
 
-function deleteCalendarHoliday(PDO $db): void {
+function deleteCalendarHoliday(PDO $db, array $user): void {
     $body = getJsonBody();
     $id = (int)($body['id'] ?? 0);
     if (!$id) jsonResponse(false, null, 'Invalid ID', 400);
 
+    // จำปฏิทิน + วันที่ไว้ก่อนลบ — ใช้เลื่อนเวรกลับ (วันนั้นกลับเป็นวันทำงาน ทุกวันถัดไปเลื่อนตาม)
+    $holStmt = $db->prepare('SELECT calendar_id, holiday_date FROM calendar_holidays WHERE id = ?');
+    $holStmt->execute([$id]);
+    $holiday = $holStmt->fetch(PDO::FETCH_ASSOC);
+
     $db->prepare('DELETE FROM calendar_holidays WHERE id = ?')->execute([$id]);
-    jsonResponse(true, null, 'ลบวันหยุดเรียบร้อย');
+    $shift = $holiday ? reflowDutyForCalendar($db, (int)$holiday['calendar_id'], $holiday['holiday_date'], (int)$user['id']) : ['days' => 0, 'message' => ''];
+    jsonResponse(true, ['duty_shift' => $shift], trim('ลบวันหยุดเรียบร้อย ' . $shift['message']));
 }
