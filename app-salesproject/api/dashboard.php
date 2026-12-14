@@ -4,12 +4,20 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth_check.php';
 require_once __DIR__ . '/../includes/deal_hygiene_helper.php';   // staleDealCountsByOwner() — ตัวเดียวกับรายงานรายสัปดาห์ ข้อ 4 (2026-12-14)
-require_once __DIR__ . '/../includes/erp_pending_helper.php';    // listErpPending() — กล่องลูกค้ารอเปิดหน้าบัญชี ERP ของธุรการ (2026-12-14 รอบ 2)
+require_once __DIR__ . '/../includes/erp_pending_helper.php';
+require_once __DIR__ . '/../includes/calendar_helper.php';      // previousWorkDay() — วันประกาศที่ต้องคัดกรอง (2026-12-14)
+require_once __DIR__ . '/../includes/rotation_helper.php';      // loadWorkConfig() — ปฏิทินอ้างอิงของแหล่งงาน e-GP    // listErpPending() — กล่องลูกค้ารอเปิดหน้าบัญชี ERP ของธุรการ (2026-12-14 รอบ 2)
 
 $user  = requireAuth();
 $db    = (new Database())->getConnection();
 $today = date('Y-m-d');
 $data  = [];
+
+// วันประกาศที่ต้องคัดกรอง = วันทำงาน e-GP ก่อนหน้าวันนี้ (ประกาศ e-GP ของวันนี้ยังไม่เข้าระบบ — ยืนยันจากผู้ใช้ 2026-12-14)
+//   ปฏิทินเดียวกับหน้าคัดกรองประกาศ (announcement_sources.calendar_code ของ egp) / ใช้กับกล่อง "ประกาศ … รอตัดสินใจ"
+[$egpWorkDays, $egpHolidays] = loadWorkConfig($db, 'egp');
+$decisionDate = previousWorkDay($egpWorkDays, $egpHolidays, $today);
+$data['decision_date'] = $decisionDate;
 
 // ?action=stale_codes — รหัสดีลที่ไม่อัปเดตเกิน 14 วัน ให้ตัวกรอง ?quick=stale ในหน้างานขายตรง / งานประมูล (2026-12-14 รอบ 2)
 //   Sale = เฉพาะดีลตัวเอง / role อื่น = ทั้งทีม — แยก direct (ขายตรง) / bid (คู่งานประมูล)
@@ -244,7 +252,7 @@ if (in_array($user['role'], ['manager', 'admin', 'viewer'])) {   // viewer (ผ�
     // ประกาศวันนี้ที่ยังไม่ตัดสินใจ — เดิมคำนวณให้ธุรการ/admin เท่านั้น
     if (!isset($data['pending_decision'])) {
         $stmt = $db->prepare("SELECT COUNT(*) FROM announcements WHERE announce_date = ? AND (bid_decision IS NULL OR bid_decision = '')");
-        $stmt->execute([$today]);
+        $stmt->execute([$decisionDate]);
         $data['pending_decision'] = (int)$stmt->fetchColumn();
     }
 
@@ -291,7 +299,7 @@ if (in_array($user['role'], ['manager', 'admin', 'viewer'])) {   // viewer (ผ�
 // ===== SalesAdmin / Admin specific =====
 if (in_array($user['role'], ['salesadmin', 'admin'])) {
     $stmt = $db->prepare("SELECT COUNT(*) FROM announcements WHERE announce_date = ? AND (bid_decision IS NULL OR bid_decision = '')");
-    $stmt->execute([$today]);
+    $stmt->execute([$decisionDate]);
     $data['pending_decision'] = (int)$stmt->fetchColumn();
 
     // ค้าง Action รวม 2 กิจกรรมของ salesadmin เป็นตัวเลขเดียว (ยืนยันจากผู้ใช้ 2026-09-02):

@@ -723,9 +723,18 @@ const SalesAdminApp = {
       }
       // เปิดหน้านี้พร้อมระบุวันที่ได้ตรงๆ ผ่าน ?date=YYYY-MM-DD เช่น กดมาจากปฏิทินทำงานบริษัท (company-calendar.html)
       const dateParam = new URLSearchParams(window.location.search).get('date');
-      if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) this.selectedDate = dateParam;
       this.authReady = true;
-      await Promise.all([this.loadAll(), this.loadSaleUsers(), this.loadCalendarChecks()]);
+      if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+        this.selectedDate = dateParam;
+        await Promise.all([this.loadAll(), this.loadSaleUsers(), this.loadCalendarChecks()]);
+      } else {
+        // ไม่ระบุวันที่ = วันทำงาน e-GP ก่อนหน้าวันนี้ (ประกาศ e-GP ของวันนี้ยังไม่เข้าระบบ — ยืนยันจากผู้ใช้ 2026-12-14)
+        //   เดิม = "เมื่อวาน" ตามปฏิทินธรรมดา วันจันทร์จึงเปิดมาเป็นวันอาทิตย์ที่ไม่มีประกาศ
+        //   กติกาเดียวกับกล่อง "ประกาศ … รอตัดสินใจ" หน้าภาพรวม (previousWorkDay() ใน includes/calendar_helper.php)
+        await this.loadCalendarChecks();
+        this.selectedDate = this.previousEgpWorkDay(new Date().toLocaleDateString('sv-SE'));
+        await Promise.all([this.loadAll(), this.loadSaleUsers()]);
+      }
     },
 
     async loadAll() {
@@ -770,6 +779,16 @@ const SalesAdminApp = {
     isEgpOffDay(dateStr) {
       if (this.egpHolidayMap[dateStr]) return true;
       return !this.egpWorkDays.includes(this.isoWeekday(dateStr));
+    },
+
+    // วันทำงาน e-GP ก่อนหน้า dateStr (ไม่นับ dateStr เอง) — ต้องตรงกับ previousWorkDay() ฝั่ง PHP
+    previousEgpWorkDay(dateStr) {
+      let d = dateStr;
+      for (let i = 0; i < 400; i++) {   // กันวนไม่รู้จบ ถ้าข้อมูลปฏิทินผิดปกติ
+        d = this.addDays(d, -1);
+        if (!this.isEgpOffDay(d)) break;
+      }
+      return d;
     },
 
     // เลื่อน selectedDate ไปวันทำงานถัดไป/ก่อนหน้าของปฏิทิน e-GP (ข้ามทั้งวันหยุดสุดสัปดาห์และวันหยุดพิเศษ)

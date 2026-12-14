@@ -23,6 +23,20 @@ function loadCalendarConfig(PDO $db, string $calendarCode = 'CAL-01'): array {
 }
 
 /**
+ * วันทำงานก่อนหน้า $from (ไม่นับ $from เอง) ข้ามวันหยุดสุดสัปดาห์และวันหยุดพิเศษของปฏิทินที่ส่งมา
+ * ใช้หา "วันประกาศที่ต้องคัดกรอง" — ประกาศ e-GP เข้าระบบช้ากว่า 1 วันทำงาน (ยืนยันจากผู้ใช้ 2026-12-14)
+ * ต้องตรงกับ gotoWorkingDay(-1) / isEgpOffDay() ใน bid_decision.html
+ */
+function previousWorkDay(array $workDays, array $holidays, string $from): string {
+    $cur = new DateTime($from);
+    for ($i = 0; $i < 400; $i++) {   // กันวนไม่รู้จบ ถ้าปฏิทินตั้งวันทำงานว่างหมด
+        $cur->modify('-1 day');
+        if (in_array((int)$cur->format('N'), $workDays, true) && !in_array($cur->format('Y-m-d'), $holidays, true)) break;
+    }
+    return $cur->format('Y-m-d');
+}
+
+/**
  * บวกชั่วโมงจาก $start โดยนับเฉพาะชั่วโมงที่อยู่ในวันทำงาน (ข้ามวันหยุดสุดสัปดาห์และวันหยุดพิเศษ)
  * ใช้คำนวณ SLA deadline ให้ไม่โดนนับเวลาช่วงวันหยุด
  */

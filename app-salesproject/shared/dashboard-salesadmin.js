@@ -19,16 +19,19 @@ const DashboardSalesadmin = {
     };
   },
   computed: {
+    // "11 ธ.ค." — วันประกาศที่ต้องคัดกรอง (ไม่ใส่ปี)
+    decisionDateLabel() { return this.shortDateThai(this.data?.decision_date).replace(/ \d+$/, ''); },
     // หน้าภาพรวมธุรการ = งานที่ต้องจัดการ ณ ตอนนี้ (Action dashboard รอบ 2 — ยืนยันจากผู้ใช้ 2026-12-14)
     //   ย้ายออก: ประกาศทั้งหมด / ประกาศก่อนหน้า / หมดอายุยังไม่มอบหมาย (สถิติ ไม่ใช่งานที่ต้องทำ)
     urgentCards() {
       const d = this.data || {};
       return [
-        { kind: 'bid', count: d.pending_decision ?? 0,     label: 'ประกาศวันนี้รอตัดสินใจ',      tone: 'red',
-          href: 'bid_decision.html?date=' + new Date().toLocaleDateString('sv-SE') },
-        { kind: 'bid', count: d.pending_action_count ?? 0, label: 'ค้างตัดสินใจ / ค้างมอบหมาย (ทุกวัน)', tone: 'amber',
+        // วันประกาศ = วันทำงาน e-GP ก่อนหน้าวันนี้ (api/dashboard.php decision_date — ประกาศวันนี้ยังไม่เข้าระบบ, 2026-12-14)
+        { kind: 'bid', count: d.pending_decision ?? 0,     label: `ประกาศ ${this.decisionDateLabel} รอตัดสินใจ`, short: 'รอตัดสินใจ', sub: `ประกาศ ${this.decisionDateLabel}`, tone: 'red',
+          href: d.decision_date ? 'bid_decision.html?date=' + d.decision_date : 'bid_decision.html' },
+        { kind: 'bid', count: d.pending_action_count ?? 0, label: 'ค้างตัดสินใจ / ค้างมอบหมาย (ทุกวัน)', short: 'ค้างคัดกรอง', sub: 'ทุกวัน', tone: 'amber',
           href: 'announcements.html?pending_action=1' },
-        { kind: 'bid', count: d.sla_breach ?? 0,           label: 'งานเลยกำหนด SLA',             tone: 'red',
+        { kind: 'bid', count: d.sla_breach ?? 0,           label: 'งานเลยกำหนด SLA', short: 'เลย SLA', tone: 'red',
           href: 'assignments.html?view=sla_over' },
       ];
     },

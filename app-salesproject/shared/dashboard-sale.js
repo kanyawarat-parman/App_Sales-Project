@@ -25,9 +25,9 @@ const DashboardSale = {
       const d = this.data || {};
       const staleDirect = d.stale_direct ?? 0, staleBid = d.stale_bid ?? 0;
       return [
-        { kind: 'bid',  count: d.sla_breach ?? 0,       label: 'งานประมูลเลยกำหนด SLA', tone: 'red',   href: 'bid-pipeline.html?sla=over' },
-        { kind: 'deal', count: d.followup_overdue ?? 0, label: 'ดีลเลยวันนัดติดตาม',    tone: 'red',   href: 'sales-pipeline.html?quick=followup_overdue' },
-        { kind: 'both', count: staleDirect + staleBid,  label: `ไม่อัปเดตเกิน ${d.stale_days ?? 14} วัน`, tone: 'amber', href: null,
+        { kind: 'bid',  count: d.sla_breach ?? 0,       label: 'งานประมูลเลยกำหนด SLA', short: 'เลย SLA', tone: 'red',   href: 'bid-pipeline.html?sla=over' },
+        { kind: 'deal', count: d.followup_overdue ?? 0, label: 'ดีลเลยวันนัดติดตาม', short: 'เลยนัด', tone: 'red',   href: 'sales-pipeline.html?quick=followup_overdue' },
+        { kind: 'both', count: staleDirect + staleBid,  label: `ไม่อัปเดตเกิน ${d.stale_days ?? 14} วัน`, short: 'ไม่อัปเดต', sub: `เกิน ${d.stale_days ?? 14} วัน`, tone: 'amber', href: null,
           parts: [
             { label: 'งานขายตรง', count: staleDirect, href: 'sales-pipeline.html?quick=stale' },
             { label: 'งานประมูล', count: staleBid,    href: 'bid-pipeline.html?quick=stale' },
