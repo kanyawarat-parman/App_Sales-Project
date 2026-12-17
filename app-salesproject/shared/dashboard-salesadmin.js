@@ -14,6 +14,7 @@ const DashboardSalesadmin = {
       calendarData: {},
       companyWorkDays: [1,2,3,4,5,6], // ค่า default ระหว่างรอโหลดปฏิทิน CAL-01 จริง (จ-ส)
       calLoading: false,
+      showAllDays: false, // จอมือถือ: รายการวันแสดง 7 แถวแรก กด "ดูวันก่อนหน้า" แสดงทั้งเดือน
       dayLabels: ['จ','อ','พ','พฤ','ศ','ส','อา'],
       thMonths: ['','มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'],
     };
@@ -70,6 +71,46 @@ const DashboardSalesadmin = {
     calNumWeeks() {
       return Math.ceil(this.calendarCells.length / 7);
     },
+    /* จอมือถือ: ปฏิทินเป็น "รายการทีละวัน" (Agenda view — ผู้ใช้เลือกแบบ 2026-12-14) ตาราง 7 ช่องแคบจนชื่อเวร/วันหยุดถูกตัด
+       - เดือนนี้: วันนี้ → ย้อนลงไปวันที่ 1 (ไม่แสดงวันถัดไปที่ยังไม่มีประกาศ) / เดือนก่อน: ทั้งเดือนจากท้ายเดือนลงไป / เดือนถัดไป: ทั้งเดือนเรียงขึ้น (ดูเวรล่วงหน้า)
+       - วันหยุดที่ไม่มีเวรและไม่มีประกาศ ชื่อเดียวกันติดกัน รวมเป็นแถวเดียว (เช่น 12–13 วันหยุดสุดสัปดาห์)
+       - ค้างคัดกรอง = พื้นแดง / ข้อมูลชุดเดียวกับตาราง (calendarCells) */
+    mobileDayRows() {
+      const todayStr = new Date().toLocaleDateString('sv-SE');
+      const now = new Date();
+      const viewKey = this.calYear * 12 + this.calMonth;
+      const nowKey = now.getFullYear() * 12 + now.getMonth() + 1;
+      const weekdays = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+      let days = this.calendarCells.filter(Boolean);
+      if (viewKey === nowKey) days = days.filter(c => c.date <= todayStr);
+      if (viewKey <= nowKey) days = [...days].reverse();
+
+      const rows = [];
+      for (const c of days) {
+        const info = c.info || {};
+        const isPlainOff = !info.duty && !info.announcements_count && (!!info.holiday || !!info.source_holiday || !c.isWorkDay);
+        const offLabel = info.holiday ? info.holiday.name
+          : info.source_holiday ? 'หยุด e-GP ' + info.source_holiday.name
+          : !c.isWorkDay ? 'วันหยุดสุดสัปดาห์' : '';
+        const last = rows[rows.length - 1];
+        if (isPlainOff && last && last.isPlainOff && last.offLabel === offLabel) {
+          last.dayNumbers.push(c.day);
+          continue;
+        }
+        const [y, m, d] = c.date.split('-').map(Number);
+        rows.push({
+          date: c.date, dayNumbers: [c.day], info, isPlainOff, offLabel,
+          offIsSource: !info.holiday && !!info.source_holiday,
+          isToday: c.date === todayStr,
+          weekday: weekdays[new Date(y, m - 1, d).getDay()],
+          hasPending: (info.pending_decision_count || 0) > 0,
+        });
+      }
+      return rows;
+    },
+    mobileDayRowsShown() {
+      return this.showAllDays ? this.mobileDayRows : this.mobileDayRows.slice(0, 7);
+    },
   },
   mounted() {
     this.loadCompanyWorkDays();
@@ -110,11 +151,19 @@ const DashboardSalesadmin = {
       this.calLoading = false;
     },
 
+    // "11" หรือ "12–13" (วันหยุดที่รวมแถว)
+    dayRangeLabel(row) {
+      const lo = Math.min(...row.dayNumbers), hi = Math.max(...row.dayNumbers);
+      return lo === hi ? String(lo) : `${lo}–${hi}`;
+    },
+
     prevCalMonth() {
+      this.showAllDays = false;
       this.calMonth--; if (this.calMonth < 1) { this.calMonth = 12; this.calYear--; }
       this.loadCalMonth();
     },
     nextCalMonth() {
+      this.showAllDays = false;
       this.calMonth++; if (this.calMonth > 12) { this.calMonth = 1; this.calYear++; }
       this.loadCalMonth();
     },
@@ -148,6 +197,58 @@ const DashboardSalesadmin = {
         <div class="p-3">
           <div v-if="calLoading" class="flex items-center justify-center py-8 text-slate-400 text-sm">กำลังโหลด...</div>
           <template v-else>
+            <!-- จอมือถือ: รายการทีละวัน (2026-12-14) — จอคอมใช้ตารางด้านล่างเหมือนเดิม -->
+            <div class="sm:hidden">
+              <div class="text-[13px] text-slate-500 px-1 mb-2">กดวันที่เพื่อไปคัดกรองประกาศ</div>
+              <div v-if="!mobileDayRows.length" class="text-sm text-slate-400 text-center py-6">ไม่มีข้อมูลในเดือนนี้</div>
+              <div class="rounded-xl ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
+                <template v-for="row in mobileDayRowsShown" :key="row.date">
+                  <!-- วันหยุด (รวมแถว) — กดไม่ได้ -->
+                  <div v-if="row.isPlainOff" class="flex items-center gap-3 px-3 min-h-[44px] py-2"
+                    :class="row.offIsSource ? 'bg-indigo-50' : 'bg-orange-50'">
+                    <div class="w-12 shrink-0 text-center text-base font-bold text-slate-500">{{ dayRangeLabel(row) }}</div>
+                    <div class="text-[13px] font-semibold" :class="row.offIsSource ? 'text-indigo-600' : 'text-orange-700'">{{ row.offLabel }}</div>
+                  </div>
+                  <!-- วันทำงาน: เวร + ป้ายประกาศ — กดไปหน้าคัดกรองวันนั้น -->
+                  <a v-else :href="'bid_decision.html?date=' + row.date"
+                    class="flex items-center gap-3 px-3 min-h-[56px] py-2.5 no-underline"
+                    :class="[row.hasPending ? 'bg-red-50' : 'bg-white', row.isToday ? 'border-l-4 border-l-teal-500' : '']">
+                    <div class="w-12 shrink-0 text-center leading-tight">
+                      <div class="text-lg font-bold text-slate-800">{{ row.dayNumbers[0] }}</div>
+                      <div class="text-[13px]" :class="row.isToday ? 'text-teal-600 font-bold' : 'text-slate-400'">{{ row.isToday ? 'วันนี้' : row.weekday }}</div>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div v-if="row.info.duty" class="flex items-center gap-2">
+                        <img v-if="row.info.duty.photo_url" :src="row.info.duty.photo_url" class="w-7 h-7 rounded-full object-cover shrink-0"
+                             :class="row.info.duty.computed ? 'opacity-60 border-2 border-dashed border-amber-400' : ''"/>
+                        <div v-else class="w-7 h-7 rounded-full flex items-center justify-center text-white text-[11px] font-bold shrink-0"
+                             :class="row.info.duty.computed ? 'opacity-60 border-2 border-dashed border-amber-400' : ''"
+                             :style="{background: row.info.duty.avatar_color || '#64748b'}">{{ avatarInitials(row.info.duty.full_name) }}</div>
+                        <span class="text-sm leading-tight break-words min-w-0" :class="row.info.duty.computed ? 'text-amber-600 italic' : 'text-slate-700 font-semibold'">{{ row.info.duty.full_name }}</span>
+                        <span v-if="row.info.duty.computed" class="text-[13px] text-amber-600 shrink-0">คาดการณ์</span>
+                      </div>
+                      <div v-if="row.info.holiday || row.info.source_holiday" class="text-[13px] font-semibold mt-0.5"
+                        :class="row.info.holiday ? 'text-orange-700' : 'text-indigo-600'">{{ row.offLabel }}</div>
+                      <div v-if="row.info.announcements_count" class="flex items-center gap-1.5 flex-wrap mt-1.5">
+                        <span class="text-[13px] px-2 py-0.5 rounded-full bg-sky-500 text-white font-bold leading-none whitespace-nowrap">{{ row.info.announcements_count }} ประกาศ</span>
+                        <span class="text-[13px] px-2 py-0.5 rounded-full font-bold leading-none whitespace-nowrap" :class="row.hasPending ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-400'">ค้าง {{ row.info.pending_decision_count || 0 }}</span>
+                        <span class="text-[13px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold leading-none whitespace-nowrap">เข้า {{ row.info.in_count || 0 }}{{ row.info.assigned ? '/รับ ' + row.info.assigned : '' }}</span>
+                        <span class="text-[13px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold leading-none whitespace-nowrap">ไม่เข้า {{ row.info.out_count || 0 }}</span>
+                      </div>
+                      <div v-else class="text-[13px] text-slate-400 mt-0.5">{{ row.isToday ? 'ยังไม่มีประกาศ' : 'ไม่มีประกาศ' }}</div>
+                    </div>
+                    <svg class="w-4 h-4 text-slate-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                  </a>
+                </template>
+              </div>
+              <button v-if="!showAllDays && mobileDayRows.length > 7" type="button" @click="showAllDays = true"
+                class="w-full mt-2 min-h-[44px] rounded-xl border border-teal-200 bg-white text-teal-700 text-sm font-semibold cursor-pointer">
+                ดูวันอื่นในเดือนนี้ ({{ mobileDayRows.length - 7 }} แถว)
+              </button>
+            </div>
+
+            <!-- จอคอม: ตาราง 7 ช่องเดิม -->
+            <div class="hidden sm:block">
             <div class="flex items-center gap-4 flex-wrap text-xs text-slate-500 mb-2 px-1">
               <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-200 inline-block"></span> วันหยุดบริษัท</span>
               <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-indigo-100 border border-indigo-300 inline-block"></span> วันหยุดของแหล่งงาน (บริษัทไม่หยุด)</span>
@@ -216,6 +317,7 @@ const DashboardSalesadmin = {
                   </div>
                 </template>
               </div>
+            </div>
             </div>
           </template>
         </div>

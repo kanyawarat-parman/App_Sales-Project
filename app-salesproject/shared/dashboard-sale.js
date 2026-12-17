@@ -69,7 +69,7 @@ const DashboardSale = {
       const first = new Date(this.calYear, this.calMonth - 1, 1);
       const startOffset = (first.getDay() + 6) % 7; // จันทร์=0
       const daysInMonth = new Date(this.calYear, this.calMonth, 0).getDate();
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = new Date().toLocaleDateString('sv-SE'); // วันที่ตามเวลาเครื่อง (toISOString เป็น UTC — ก่อน 7 โมงเช้าได้วันที่ของเมื่อวาน)
       const cells = [];
       for (let i = 0; i < startOffset; i++) cells.push(null);
       for (let d = 1; d <= daysInMonth; d++) {
@@ -80,12 +80,31 @@ const DashboardSale = {
         const isoDow = dow === 0 ? 7 : dow;
         const info = this.calendarData[date] || null;
         const isWorkDay = this.companyWorkDays.includes(isoDow);
-        cells.push({ date, day: d, isToday: date === todayStr, info, isWorkDay, isOff: !!info?.holiday || !isWorkDay });
+        // isOverdue = วันปิดรับผ่านไปแล้วแต่ยังมีงานก่อนยื่นซองค้าง (api นับเฉพาะ 3 สถานะก่อนยื่น — 2026-12-14)
+        cells.push({ date, day: d, isToday: date === todayStr, info, isWorkDay, isOff: !!info?.holiday || !isWorkDay,
+                     isOverdue: date < todayStr && (info?.count || 0) > 0 });
       }
       return cells;
     },
     calNumWeeks() {
       return Math.ceil(this.calendarCells.length / 7);
+    },
+    /* จอมือถือ: "รายการทีละวัน" (Agenda view — ผู้ใช้เลือกแบบ 2026-12-14) แทนตาราง 7 ช่องที่แคบเกินไป
+       แสดงเฉพาะ วันนี้ + วันที่มีงานต้องยื่น + วันหยุดบริษัท (ไม่ต้องเลื่อนผ่านวันว่าง) / เดือนนี้เริ่มจากวันนี้ไปข้างหน้า (แผนล่วงหน้า)
+       + งานเลยกำหนด (วันปิดรับผ่านแล้ว ยังไม่ยื่น) ขึ้นก่อนวันนี้ — 2026-12-14 */
+    mobileDayRows() {
+      const todayStr = new Date().toLocaleDateString('sv-SE');
+      const now = new Date();
+      const isCurrentMonth = this.calYear === now.getFullYear() && this.calMonth === now.getMonth() + 1;
+      const weekdays = ['อา','จ','อ','พ','พฤ','ศ','ส'];
+      return this.calendarCells
+        .filter(c => c && (!isCurrentMonth || c.date >= todayStr || c.isOverdue))
+        .filter(c => c.date === todayStr || c.info?.count || c.info?.holiday)
+        .map(c => {
+          const [y, m, d] = c.date.split('-').map(Number);
+          return { cell: c, isToday: c.date === todayStr, weekday: weekdays[new Date(y, m - 1, d).getDay()],
+                   firstItemName: c.info?.items?.[0]?.project_name || '' };
+        });
     },
   },
   mounted() {
@@ -200,9 +219,45 @@ const DashboardSale = {
         <div class="p-3">
           <div v-if="calLoading" class="flex items-center justify-center py-8 text-slate-400 text-sm">กำลังโหลด...</div>
           <template v-else>
+            <!-- จอมือถือ: รายการทีละวัน (2026-12-14) — จอคอมใช้ตารางด้านล่างเหมือนเดิม -->
+            <div class="sm:hidden">
+              <div class="text-[13px] text-slate-500 px-1 mb-2">กดวันที่มีงานเพื่อดูรายละเอียด</div>
+              <div v-if="!mobileDayRows.length" class="text-sm text-slate-400 text-center py-6">ไม่มีงานต้องยื่นในเดือนนี้</div>
+              <div v-else class="rounded-xl ring-1 ring-slate-200 divide-y divide-slate-100 overflow-hidden">
+                <component :is="row.cell.info?.count ? 'button' : 'div'" v-for="row in mobileDayRows" :key="row.cell.date"
+                  type="button" @click="row.cell.info?.count && openDayModal(row.cell)"
+                  class="w-full flex items-center gap-3 px-3 py-2.5 text-left border-0"
+                  :class="[row.cell.info?.count ? 'min-h-[56px] cursor-pointer' : 'min-h-[44px]',
+                           row.cell.isOverdue ? 'bg-red-50' : (row.cell.info?.count ? 'bg-white' : ''),
+                           !row.cell.info?.count && row.cell.info?.holiday ? 'bg-orange-50' : (!row.cell.info?.count ? 'bg-white' : ''),
+                           row.isToday ? 'border-l-4 border-l-teal-500' : '']">
+                  <div class="w-12 shrink-0 text-center leading-tight">
+                    <div class="text-lg font-bold text-slate-800">{{ row.cell.day }}</div>
+                    <div class="text-[13px]" :class="row.isToday ? 'text-teal-600 font-bold' : 'text-slate-400'">{{ row.isToday ? 'วันนี้' : row.weekday }}</div>
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <template v-if="row.cell.isOverdue">
+                      <span class="text-[13px] px-2 py-0.5 rounded-full bg-red-900 text-white font-bold leading-none whitespace-nowrap">เลยกำหนด {{ row.cell.info.count }} งาน</span>
+                      <div class="text-[13px] text-red-700 font-semibold mt-1">ยังไม่ยื่นซอง — อัปเดตสถานะ</div>
+                    </template>
+                    <template v-else-if="row.cell.info?.count">
+                      <span class="text-[13px] px-2 py-0.5 rounded-full bg-red-500 text-white font-bold leading-none whitespace-nowrap">{{ row.cell.info.count }} งาน</span>
+                      <div class="text-[13px] text-slate-500 truncate mt-1">{{ row.firstItemName }}</div>
+                    </template>
+                    <div v-if="row.cell.info?.holiday" class="text-[13px] font-semibold text-orange-700" :class="row.cell.info?.count ? 'mt-0.5' : ''">{{ row.cell.info.holiday.name }}</div>
+                    <div v-else-if="!row.cell.info?.count" class="text-[13px] text-slate-400">ไม่มีงานต้องยื่น</div>
+                  </div>
+                  <svg v-if="row.cell.info?.count" class="w-4 h-4 text-slate-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </component>
+              </div>
+            </div>
+
+            <!-- จอคอม: ตาราง 7 ช่องเดิม -->
+            <div class="hidden sm:block">
             <div class="flex items-center gap-4 flex-wrap text-xs text-slate-500 mb-2 px-1">
               <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-200 inline-block"></span> วันหยุดบริษัท</span>
-              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-100 border border-red-300 inline-block"></span> จำนวนงานที่ต้องยื่นวันนั้น</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-500 inline-block"></span> จำนวนงานที่ต้องยื่นวันนั้น</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-900 inline-block"></span> เลยกำหนด ยังไม่ยื่นซอง</span>
               <span class="text-slate-400">คลิกวันที่มีงานเพื่อดูรายละเอียด</span>
             </div>
             <div class="grid grid-cols-7 gap-1.5 mb-1.5">
@@ -220,7 +275,8 @@ const DashboardSale = {
                 <template v-if="cell">
                   <div class="flex items-center justify-between shrink-0">
                     <span class="text-xs font-semibold text-slate-400 leading-none">{{ cell.day }}</span>
-                    <span v-if="cell.info?.count" class="text-[10px] px-1.5 py-0.5 rounded-full bg-red-500 text-white font-bold leading-none whitespace-nowrap shadow-sm shadow-red-200">{{ cell.info.count }} งาน</span>
+                    <span v-if="cell.isOverdue" class="text-[10px] px-1.5 py-0.5 rounded-full bg-red-900 text-white font-bold leading-none whitespace-nowrap" title="วันปิดรับผ่านไปแล้ว ยังไม่ยื่นซอง">เลย {{ cell.info.count }}</span>
+                    <span v-else-if="cell.info?.count" class="text-[10px] px-1.5 py-0.5 rounded-full bg-red-500 text-white font-bold leading-none whitespace-nowrap shadow-sm shadow-red-200">{{ cell.info.count }} งาน</span>
                   </div>
                   <div class="flex-1 min-h-0 flex flex-col items-center justify-center gap-1 overflow-hidden">
                     <span v-if="cell.info?.holiday" class="text-[11px] text-orange-700 font-semibold text-center leading-tight line-clamp-2">{{ cell.info.holiday.name }}</span>
@@ -228,6 +284,7 @@ const DashboardSale = {
                   </div>
                 </template>
               </div>
+            </div>
             </div>
           </template>
         </div>

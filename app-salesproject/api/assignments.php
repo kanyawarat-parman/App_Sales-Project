@@ -1161,6 +1161,9 @@ function getAssignmentCalendarByAnnounceDate(PDO $db): void {
     ต่างจาก getAssignmentCalendar() ที่เป็นภาพรวมทั้งทีมและ group ตามวันที่ "มอบหมายงาน" (assigned_at)
     อันนี้กรองเฉพาะงานของ user ที่ล็อกอินอยู่ และ group ตามวันที่ "ต้องยื่นซองจริง" (announcements.close_date)
     ไม่รวมงานที่จบแล้ว (ชนะ/แพ้/ส่งมอบ/ยกเลิก) เพราะไม่ต้องติดตามต่อ */
+/** ปฏิทิน "วันครบกำหนดยื่นซอง" หน้าภาพรวม Sale — นับเฉพาะงานที่ยังไม่ได้ยื่นซอง (3 สถานะก่อนยื่น) ลงตามวันปิดรับ
+    ยื่นแล้ว = สถานะรอประกาศผล ไม่นับ (แบบมาตรฐาน Due date: ทำสิ่งที่ครบกำหนดแล้วหายจากรายการ — ยืนยันจากผู้ใช้ 2026-12-14)
+    วันปิดรับผ่านไปแล้วแต่ยังมีงาน = เลยกำหนด ยังไม่อัปเดตสถานะ (หน้าเว็บแสดง "เลย N") */
 function getMyCalendar(PDO $db, array $user): void {
     $year  = (int)($_GET['year']  ?? date('Y'));
     $month = (int)($_GET['month'] ?? date('n'));
@@ -1176,7 +1179,7 @@ function getMyCalendar(PDO $db, array $user): void {
         JOIN announcements a ON a.id = pa.announcement_id
         WHERE pa.assigned_to = ?
           AND a.close_date >= ? AND a.close_date < ?
-          AND pa.status NOT IN ('ชนะการประมูล','ส่งมอบแล้ว','แพ้การประมูล','ยกเลิก')
+          AND pa.status IN ('รอดำเนินการ','รับงาน/ศึกษา TOR','จัดเตรียมยื่นข้อเสนอ')
         ORDER BY a.close_date
     ");
     $stmt->execute([$user['id'], $monthStart, $monthEnd]);
